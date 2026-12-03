@@ -13,7 +13,7 @@ class Level:
         self.tiles = data["tiles"]
         self.rows = len(self.tiles)
         self.cols = len(self.tiles[0])
-        self.solid = set()          # {(col, row)} -> O(1) collision lookup
+        self.base_solid = set()     # original tiles, never changed
         self.spawn = None
         self.door = None
 
@@ -22,7 +22,7 @@ class Level:
                 raise ValueError(f"Row {r} has {len(row)} tiles, expected {self.cols}")
             for c, ch in enumerate(row):
                 if ch == "#":
-                    self.solid.add((c, r))
+                    self.base_solid.add((c, r))
                 elif ch == "S":
                     self.spawn = (c, r)
                 elif ch == "D":
@@ -30,6 +30,11 @@ class Level:
 
         if self.spawn is None or self.door is None:
             raise ValueError(f"Level '{self.name}' needs one S and one D")
+        self.reset()
+
+    def reset(self):
+        self.solid = set(self.base_solid)   # working copy: traps can remove tiles
+        self.door_x = self.door[0] * T + 5  # traps can move the door
 
     def is_solid(self, c, r):
         return (c, r) in self.solid
@@ -50,8 +55,7 @@ class Level:
         return x, y
 
     def door_rect(self):
-        c, r = self.door
-        return pygame.FRect(c * T + 5, r * T, T - 10, T)
+        return pygame.FRect(self.door_x, self.door[1] * T, T - 10, T)
 
     def draw(self, surface):
         surface.fill(config.BG)
@@ -70,5 +74,11 @@ TEST_LEVEL = {
         "..S..........................D..",
         "############...#################",
         "############...#################",
+    ],
+    "traps": [
+        {"type": "spike", "x": 7, "y": 15, "trigger_x": 5},
+        {"type": "floor_collapse", "x": 16, "y": 16, "width": 3, "height": 2, "trigger_x": 17},
+        {"type": "spike", "x": 21, "y": 15},
+        {"type": "door_run", "trigger_x": 27, "to_x": 31},
     ],
 }

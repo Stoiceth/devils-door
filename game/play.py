@@ -4,6 +4,7 @@ from game import config
 from game.level import TEST_LEVEL, Level
 from game.player import Player
 from game.scene import Scene
+from game.traps import TrapSystem
 from ui.pause import PauseScene
 from ui.widgets import draw_text
 
@@ -14,11 +15,13 @@ class PlayScene(Scene):
     def __init__(self, manager):
         super().__init__(manager)
         self.level = Level(TEST_LEVEL)
+        self.traps = TrapSystem(self.level, TEST_LEVEL.get("traps", []))
         self.deaths = 0
         self.won = False
         self.respawn()
 
     def respawn(self):
+        self.traps.reset()
         self.player = Player(*self.level.spawn_pos())
 
     def handle_event(self, event):
@@ -37,8 +40,10 @@ class PlayScene(Scene):
     def update(self, dt):
         if self.won:
             return
+        self.traps.update(dt, self.player.rect)
         self.player.update(dt, self.level, pygame.key.get_pressed())
-        if self.player.rect.top > config.HEIGHT:
+
+        if self.player.rect.top > config.HEIGHT or self.traps.kills(self.player.rect):
             self.deaths += 1
             self.respawn()
         elif self.player.rect.colliderect(self.level.door_rect()):
@@ -46,6 +51,7 @@ class PlayScene(Scene):
 
     def draw(self, surface):
         self.level.draw(surface)
+        self.traps.draw(surface)
         self.player.draw(surface)
         draw_text(surface, f"Deaths: {self.deaths}", 28, config.DARK, (80, 24))
         if self.won:
