@@ -37,6 +37,7 @@ def main():
             manager.current.draw(screen)
             pygame.display.flip()
     finally:
+        manager.clear()
         db.close()
         pygame.quit()
 

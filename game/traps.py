@@ -139,6 +139,13 @@ class TrapSystem:
     def kills(self, rect):
         return any(trap.kills(rect) for trap in self.traps)
 
+    def killer(self, rect):
+        """Name of the trap touching the player, or None. Saved as the death cause."""
+        for trap in self.traps:
+            if trap.kills(rect):
+                return type(trap).__name__.lower()
+        return None
+
     def draw(self, surface):
         for trap in self.traps:
             trap.draw(surface)

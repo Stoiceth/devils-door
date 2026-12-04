@@ -2,7 +2,7 @@ from dsa.stack import Stack
 
 
 class Scene:
-    """Base class for every screen. Subclasses override these three methods."""
+    """Base class for every screen. Subclasses override what they need."""
 
     def __init__(self, manager):
         self.manager = manager
@@ -14,6 +14,10 @@ class Scene:
         pass
 
     def draw(self, surface):
+        pass
+
+    def on_exit(self):
+        """Called when this scene is removed from the stack."""
         pass
 
 
@@ -34,15 +38,15 @@ class SceneManager:
 
     def pop(self):
         if not self._stack.is_empty():
-            self._stack.pop()
+            self._stack.pop().on_exit()
 
     def replace(self, scene):
         self.pop()
         self.push(scene)
 
-    def is_empty(self):
-        return self._stack.is_empty()
-
     def clear(self):
         while not self._stack.is_empty():
-            self._stack.pop()
+            self.pop()
+
+    def is_empty(self):
+        return self._stack.is_empty()

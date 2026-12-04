@@ -4,6 +4,7 @@ from game import config
 from game.play import PlayScene
 from game.scene import Scene
 from ui.widgets import draw_text
+from ui.level_stats import LevelStatsScene
 
 
 class LevelSelectScene(Scene):
@@ -26,6 +27,9 @@ class LevelSelectScene(Scene):
         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
             level_id = self.levels[self.selected]["id"]
             self.manager.push(PlayScene(self.manager, level_id))
+        elif event.key == pygame.K_l:
+            level_id = self.levels[self.selected]["id"]
+            self.manager.push(LevelStatsScene(self.manager, level_id))
 
     def draw(self, surface):
         surface.fill(config.DARK)
@@ -37,5 +41,5 @@ class LevelSelectScene(Scene):
             color = config.YELLOW if i == self.selected else config.WHITE
             label = f"> {level['name']} <" if i == self.selected else level["name"]
             draw_text(surface, label, 34, color, (cx, 170 + i * 50))
-        draw_text(surface, "ENTER play   |   ESC back", 24, config.WHITE,
+        draw_text(surface, "ENTER play   |   L stats   |   ESC back", 24, config.WHITE,
                   (cx, config.HEIGHT - 40))
