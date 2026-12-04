@@ -1,13 +1,14 @@
 import pygame
 
 from game import config
-from ui.level_select import LevelSelectScene
 from game.scene import Scene
+from ui.account import AccountScene
+from ui.level_select import LevelSelectScene
 from ui.widgets import draw_text
 
 
 class MenuScene(Scene):
-    OPTIONS = ["Play", "Quit"]
+    OPTIONS = ["Play", "Account", "Log out", "Quit"]
 
     def __init__(self, manager):
         super().__init__(manager)
@@ -24,14 +25,21 @@ class MenuScene(Scene):
             choice = self.OPTIONS[self.selected]
             if choice == "Play":
                 self.manager.push(LevelSelectScene(self.manager))
+            elif choice == "Account":
+                self.manager.push(AccountScene(self.manager))
+            elif choice == "Log out":
+                self.manager.user = None
+                self.manager.pop()        # back to login
             elif choice == "Quit":
-                self.manager.pop()  # empty stack = game closes
+                self.manager.clear()      # empty stack = game closes
 
     def draw(self, surface):
         surface.fill(config.DARK)
         cx = config.WIDTH // 2
-        draw_text(surface, config.TITLE.upper(), 72, config.YELLOW, (cx, 150))
+        draw_text(surface, config.TITLE.upper(), 72, config.YELLOW, (cx, 120))
+        if self.manager.user:
+            draw_text(surface, f"Player: {self.manager.user['username']}", 28, config.WHITE, (cx, 190))
         for i, option in enumerate(self.OPTIONS):
             color = config.YELLOW if i == self.selected else config.WHITE
             label = f"> {option} <" if i == self.selected else option
-            draw_text(surface, label, 40, color, (cx, 300 + i * 60))
+            draw_text(surface, label, 40, color, (cx, 270 + i * 55))

@@ -14,6 +14,8 @@ BG = (220, 90, 50)
 YELLOW = (250, 200, 50)
 DARK = (40, 20, 20)
 WHITE = (255, 255, 255)
+RED = (255, 90, 90)
+GREEN = (120, 230, 120)
 
 # Player physics (pixels and seconds)
 PLAYER_W, PLAYER_H = 20, 26

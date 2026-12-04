@@ -45,6 +45,11 @@ class DatabaseTests(unittest.TestCase):
         self.db.delete_user(uid)
         self.assertEqual(self.db.get_death_points(lid), [])
 
-
+    def test_rename_to_taken_name_rejected(self):
+        self.db.create_user("zeth", "secret123")
+        uid = self.db.create_user("ana", "secret123")
+        with self.assertRaises(ValueError):
+            self.db.rename_user(uid, "Zeth")
+            
 if __name__ == "__main__":
     unittest.main()

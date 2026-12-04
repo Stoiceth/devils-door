@@ -22,6 +22,7 @@ class SceneManager:
 
     def __init__(self, db):
         self.db = db
+        self.user = None          # {"id": ..., "username": ...} after login
         self._stack = Stack()
 
     @property
@@ -41,3 +42,7 @@ class SceneManager:
 
     def is_empty(self):
         return self._stack.is_empty()
+
+    def clear(self):
+        while not self._stack.is_empty():
+            self._stack.pop()
