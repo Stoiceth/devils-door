@@ -20,6 +20,9 @@ class Scene:
         """Called when this scene is removed from the stack."""
         pass
 
+    def on_resume(self):
+        """Called when this scene becomes the top scene again."""
+        pass
 
 class SceneManager:
     """Keeps screens on a stack. The top screen is the active one."""
@@ -39,6 +42,8 @@ class SceneManager:
     def pop(self):
         if not self._stack.is_empty():
             self._stack.pop().on_exit()
+            if not self._stack.is_empty():
+                self._stack.peek().on_resume()
 
     def replace(self, scene):
         self.pop()
