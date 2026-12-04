@@ -17,6 +17,14 @@ class LevelSelectScene(Scene):
         self.confirm_delete = False
         self.message = ""
         self.refresh()
+        self.message_color = config.GREEN
+
+    def _open(self, make_scene):
+        """Open a scene that loads from the database. A broken level shows an error, not a crash."""
+        try:
+            self.manager.push(make_scene())
+        except (ValueError, KeyError) as e:
+            self.message, self.message_color = f"Could not open level: {e}", config.RED
 
     def refresh(self):
         self.levels = self.manager.db.list_levels()
@@ -52,11 +60,11 @@ class LevelSelectScene(Scene):
         elif event.key in (pygame.K_DOWN, pygame.K_s):
             self.selected = (self.selected + 1) % len(self.levels)
         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-            self.manager.push(PlayScene(self.manager, self._selected_id()))
+            self._open(lambda: PlayScene(self.manager, self._selected_id()))
         elif event.key == pygame.K_l:
-            self.manager.push(LevelStatsScene(self.manager, self._selected_id()))
+            self._open(lambda: LevelStatsScene(self.manager, self._selected_id()))
         elif event.key == pygame.K_e:
-            self.manager.push(EditorScene(self.manager, self._selected_id()))
+            self._open(lambda: EditorScene(self.manager, self._selected_id()))
         elif event.key in (pygame.K_DELETE, pygame.K_x):
             self.confirm_delete = True
 
@@ -81,7 +89,7 @@ class LevelSelectScene(Scene):
             draw_text(surface, f"Delete '{name}'?  Y = yes, any other key = cancel",
                       28, config.RED, (cx, 480))
         elif self.message:
-            draw_text(surface, self.message, 28, config.GREEN, (cx, 480))
+            draw_text(surface, self.message, 28, self.message_color, (cx, 480))
 
         draw_text(surface, "ENTER play  |  L stats  |  E edit  |  N new  |  DEL delete  |  ESC back",
                   22, config.WHITE, (cx, config.HEIGHT - 25))
