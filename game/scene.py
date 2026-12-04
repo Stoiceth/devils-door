@@ -20,7 +20,8 @@ class Scene:
 class SceneManager:
     """Keeps screens on a stack. The top screen is the active one."""
 
-    def __init__(self):
+    def __init__(self, db):
+        self.db = db
         self._stack = Stack()
 
     @property

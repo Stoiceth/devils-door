@@ -1,17 +1,22 @@
 import pygame
 
+from db.database import Database
 from game import config
+from game.levels_seed import LEVELS
 from game.scene import SceneManager
 from ui.menu import MenuScene
 
 
 def main():
+    db = Database(config.DB_PATH)
+    db.seed_levels(LEVELS)
+
     pygame.init()
     screen = pygame.display.set_mode((config.WIDTH, config.HEIGHT))
     pygame.display.set_caption(config.TITLE)
     clock = pygame.time.Clock()
 
-    manager = SceneManager()
+    manager = SceneManager(db)
     manager.push(MenuScene(manager))
 
     try:
@@ -32,6 +37,7 @@ def main():
             manager.current.draw(screen)
             pygame.display.flip()
     finally:
+        db.close()
         pygame.quit()
 
 

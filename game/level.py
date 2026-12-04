@@ -62,23 +62,3 @@ class Level:
         for c, r in self.solid:
             pygame.draw.rect(surface, config.YELLOW, (c * T, r * T, T, T))
         pygame.draw.rect(surface, config.WHITE, self.door_rect(), border_radius=4)
-
-
-# Temporary test level. In Phase 5 this comes from the database.
-EMPTY = "." * 32
-TEST_LEVEL = {
-    "name": "Test",
-    "tiles": [EMPTY] * 13 + [
-        "........................###.....",
-        EMPTY,
-        "..S..........................D..",
-        "############...#################",
-        "############...#################",
-    ],
-    "traps": [
-        {"type": "spike", "x": 7, "y": 15, "trigger_x": 5},
-        {"type": "floor_collapse", "x": 16, "y": 16, "width": 3, "height": 2, "trigger_x": 17},
-        {"type": "spike", "x": 21, "y": 15},
-        {"type": "door_run", "trigger_x": 27, "to_x": 31},
-    ],
-}

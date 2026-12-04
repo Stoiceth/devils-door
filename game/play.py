@@ -1,7 +1,7 @@
 import pygame
 
 from game import config
-from game.level import TEST_LEVEL, Level
+from game.level import Level
 from game.player import Player
 from game.scene import Scene
 from game.traps import TrapSystem
@@ -12,10 +12,12 @@ JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
 
 
 class PlayScene(Scene):
-    def __init__(self, manager):
+    def __init__(self, manager, level_id):
         super().__init__(manager)
-        self.level = Level(TEST_LEVEL)
-        self.traps = TrapSystem(self.level, TEST_LEVEL.get("traps", []))
+        data = manager.db.get_level(level_id)     # loaded from SQLite
+        self.level_id = level_id
+        self.level = Level(data)
+        self.traps = TrapSystem(self.level, data["traps"])
         self.deaths = 0
         self.won = False
         self.respawn()
@@ -27,7 +29,10 @@ class PlayScene(Scene):
     def handle_event(self, event):
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                self.manager.push(PauseScene(self.manager, self))
+                if self.won:
+                    self.manager.pop()            # back to level select
+                else:
+                    self.manager.push(PauseScene(self.manager, self))
             elif event.key in JUMP_KEYS:
                 self.player.queue_jump()
             elif event.key == pygame.K_r and self.won:
@@ -53,8 +58,9 @@ class PlayScene(Scene):
         self.level.draw(surface)
         self.traps.draw(surface)
         self.player.draw(surface)
+        draw_text(surface, self.level.name, 28, config.DARK, (config.WIDTH // 2, 24))
         draw_text(surface, f"Deaths: {self.deaths}", 28, config.DARK, (80, 24))
         if self.won:
             cx, cy = config.WIDTH // 2, config.HEIGHT // 2
             draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 30))
-            draw_text(surface, "R restart   |   ESC menu", 28, config.WHITE, (cx, cy + 20))
+            draw_text(surface, "R restart   |   ESC levels", 28, config.WHITE, (cx, cy + 20))

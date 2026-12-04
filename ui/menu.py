@@ -1,7 +1,7 @@
 import pygame
 
 from game import config
-from game.play import PlayScene
+from ui.level_select import LevelSelectScene
 from game.scene import Scene
 from ui.widgets import draw_text
 
@@ -23,7 +23,7 @@ class MenuScene(Scene):
         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
             choice = self.OPTIONS[self.selected]
             if choice == "Play":
-                self.manager.push(PlayScene(self.manager))
+                self.manager.push(LevelSelectScene(self.manager))
             elif choice == "Quit":
                 self.manager.pop()  # empty stack = game closes
 

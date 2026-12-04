@@ -1,3 +1,8 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = ROOT / "data" / "game.db"
+
 TITLE = "Devil's Door"
 WIDTH, HEIGHT = 960, 540
 FPS = 60
