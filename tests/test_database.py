@@ -13,19 +13,28 @@ class DatabaseTests(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def test_register_and_login(self):
-        uid = self.db.create_user("zeth", "secret123")
-        self.assertEqual(self.db.verify_user("zeth", "secret123"), uid)
-        self.assertIsNone(self.db.verify_user("zeth", "wrong-pass"))
+    def test_create_and_list_players(self):
+        pid = self.db.create_player("Zeth")
+        self.assertEqual(self.db.list_players(), [{"id": pid, "username": "Zeth"}])
 
-    def test_duplicate_username_rejected(self):
-        self.db.create_user("zeth", "secret123")
+    def test_duplicate_name_rejected_ignoring_case(self):
+        self.db.create_player("Zeth")
         with self.assertRaises(ValueError):
-            self.db.create_user("ZETH", "secret123")
+            self.db.create_player("zeth")
 
-    def test_short_password_rejected(self):
+    def test_names_are_cleaned_and_validated(self):
+        self.db.create_player("  Zeth   Manalo ")
+        self.assertEqual(self.db.list_players()[0]["username"], "Zeth Manalo")
         with self.assertRaises(ValueError):
-            self.db.create_user("zeth", "123")
+            self.db.create_player("x")
+        with self.assertRaises(ValueError):
+            self.db.create_player("bad!name")
+
+    def test_rename_to_taken_name_rejected(self):
+        self.db.create_player("Zeth")
+        pid = self.db.create_player("Ana")
+        with self.assertRaises(ValueError):
+            self.db.rename_player(pid, "ZETH")
 
     def test_level_crud(self):
         lid = self.db.save_level(LEVEL)
@@ -37,19 +46,13 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.get_level(lid)
 
-    def test_deleting_user_removes_their_runs_and_deaths(self):
-        uid = self.db.create_user("zeth", "secret123")
+    def test_deleting_player_removes_their_runs_and_deaths(self):
+        pid = self.db.create_player("Zeth")
         lid = self.db.save_level(LEVEL)
-        rid = self.db.start_run(uid, lid)
+        rid = self.db.start_run(pid, lid)
         self.db.record_death(rid, 10.0, 20.0, "spike")
-        self.db.delete_user(uid)
+        self.db.delete_player(pid)
         self.assertEqual(self.db.get_death_points(lid), [])
-
-    def test_rename_to_taken_name_rejected(self):
-        self.db.create_user("zeth", "secret123")
-        uid = self.db.create_user("ana", "secret123")
-        with self.assertRaises(ValueError):
-            self.db.rename_user(uid, "Zeth")
 
     def test_story_levels_are_protected(self):
         self.db.sync_official_levels([LEVEL])
@@ -65,6 +68,7 @@ class DatabaseTests(unittest.TestCase):
         levels = self.db.list_levels(official=True)
         self.assertEqual(len(levels), 1)
         self.assertEqual(self.db.get_level(levels[0]["id"])["traps"], [])
-        
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ from db.database import Database
 from game import config
 from game.levels_seed import LEVELS
 from game.scene import SceneManager
-from ui.login import LoginScene
+from ui.profiles import ProfileScene
 
 
 def main():
@@ -18,7 +18,7 @@ def main():
     clock = pygame.time.Clock()
 
     manager = SceneManager(db)
-    manager.push(LoginScene(manager))
+    manager.push(ProfileScene(manager))
 
     try:
         while not manager.is_empty():

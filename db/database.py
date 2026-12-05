@@ -1,17 +1,12 @@
-import hashlib
-import hmac
 import json
-import os
 import re
 import sqlite3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    password_hash BLOB NOT NULL,
-    salt          BLOB NOT NULL,
-    created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS levels (
@@ -54,18 +49,18 @@ CREATE INDEX IF NOT EXISTS idx_runs_level  ON runs(level_id);
 CREATE INDEX IF NOT EXISTS idx_deaths_run  ON deaths(run_id);
 """
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,20}$")
-MIN_PASSWORD = 6
+NAME_RE = re.compile(r"^[A-Za-z0-9_\- ]{2,16}$")
 
 
-def _hash_password(password, salt):
-    # scrypt is deliberately slow, which makes brute-forcing stolen hashes expensive
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+def clean_name(name):
+    """Trim and collapse spaces: '  Zeth   M ' -> 'Zeth M'."""
+    return " ".join(name.split())
 
 
 class Database:
     """All SQL in the project lives here. Every method raises ValueError with a
-    message the UI can show directly."""
+    message the UI can show directly. Every query uses ? parameters, so user
+    input can never change the SQL itself (no SQL injection)."""
 
     def __init__(self, path):
         self.conn = sqlite3.connect(path)
@@ -74,66 +69,58 @@ class Database:
         self.conn.executescript(SCHEMA)
         self._migrate()
 
-    def _migrate(self):
-        """Upgrade databases created before the 'official' column existed."""
-        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(levels)")}
-        if "official" not in columns:
-            with self.conn:
-                self.conn.execute("ALTER TABLE levels ADD COLUMN official INTEGER NOT NULL DEFAULT 0")
-
     def close(self):
         self.conn.close()
 
-    # ---------------- users ----------------
+    def _columns(self, table):
+        # table is always a constant from this file, never user input
+        return {row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})")}
+
+    def _migrate(self):
+        """Upgrade databases made by older versions of the game."""
+        with self.conn:
+            if "official" not in self._columns("levels"):
+                self.conn.execute("ALTER TABLE levels ADD COLUMN official INTEGER NOT NULL DEFAULT 0")
+            for old in ("password_hash", "salt"):          # accounts became profiles
+                if old in self._columns("users"):
+                    self.conn.execute(f"ALTER TABLE users DROP COLUMN {old}")
+
+    # ---------------- players ----------------
 
     @staticmethod
-    def _check_username(username):
-        if not USERNAME_RE.match(username):
-            raise ValueError("Username: 3-20 letters, numbers or _")
+    def _check_name(name):
+        name = clean_name(name)
+        if not NAME_RE.match(name):
+            raise ValueError("Name: 2-16 letters, numbers, spaces, _ or -")
+        return name
 
-    def create_user(self, username, password):
-        username = username.strip()
-        self._check_username(username)
-        if len(password) < MIN_PASSWORD:
-            raise ValueError(f"Password must be at least {MIN_PASSWORD} characters")
-        salt = os.urandom(16)
+    def create_player(self, name):
+        name = self._check_name(name)
         try:
             with self.conn:
-                cur = self.conn.execute(
-                    "INSERT INTO users (username, password_hash, salt) VALUES (?, ?, ?)",
-                    (username, _hash_password(password, salt), salt),
-                )
+                cur = self.conn.execute("INSERT INTO users (username) VALUES (?)", (name,))
         except sqlite3.IntegrityError:
-            raise ValueError("Username already taken") from None
+            raise ValueError("That name is already taken") from None
         return cur.lastrowid
 
-    def verify_user(self, username, password):
-        """Returns the user id, or None if the login is wrong."""
-        row = self.conn.execute(
-            "SELECT id, password_hash, salt FROM users WHERE username = ?",
-            (username.strip(),),
-        ).fetchone()
-        if row is None:
-            return None
-        if hmac.compare_digest(_hash_password(password, row["salt"]), row["password_hash"]):
-            return row["id"]
-        return None
+    def list_players(self):
+        rows = self.conn.execute("SELECT id, username FROM users ORDER BY username COLLATE NOCASE")
+        return [dict(r) for r in rows]
 
-    def rename_user(self, user_id, new_username):
-        new_username = new_username.strip()
-        self._check_username(new_username)
+    def rename_player(self, player_id, new_name):
+        new_name = self._check_name(new_name)
         try:
             with self.conn:
                 cur = self.conn.execute(
-                    "UPDATE users SET username = ? WHERE id = ?", (new_username, user_id))
+                    "UPDATE users SET username = ? WHERE id = ?", (new_name, player_id))
         except sqlite3.IntegrityError:
-            raise ValueError("Username already taken") from None
+            raise ValueError("That name is already taken") from None
         if cur.rowcount == 0:
-            raise ValueError("User not found")
+            raise ValueError("Player not found")
 
-    def delete_user(self, user_id):
+    def delete_player(self, player_id):
         with self.conn:
-            self.conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            self.conn.execute("DELETE FROM users WHERE id = ?", (player_id,))
 
     # ---------------- levels ----------------
 
@@ -172,6 +159,13 @@ class Database:
         return {"id": row["id"], "name": row["name"], "official": bool(row["official"]),
                 "tiles": json.loads(row["layout"]), "traps": traps}
 
+    def _require_custom(self, level_id):
+        row = self.conn.execute("SELECT official FROM levels WHERE id = ?", (level_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Level {level_id} not found")
+        if row["official"]:
+            raise ValueError("Story levels can't be edited or deleted")
+
     def save_level(self, data, author_id=None):
         self._check_level(data)
         try:
@@ -189,24 +183,15 @@ class Database:
             raise ValueError(f"Could not save level: {e}") from None
         return cur.lastrowid
 
-    def _require_custom(self, level_id):
-        row = self.conn.execute("SELECT official FROM levels WHERE id = ?", (level_id,)).fetchone()
-        if row is None:
-            raise ValueError(f"Level {level_id} not found")
-        if row["official"]:
-            raise ValueError("Story levels can't be edited or deleted")
-
     def update_level(self, level_id, data):
         self._require_custom(level_id)
         self._check_level(data)
         try:
             with self.conn:
-                cur = self.conn.execute(
+                self.conn.execute(
                     "UPDATE levels SET name = ?, layout = ? WHERE id = ?",
                     (data["name"].strip(), json.dumps(data["tiles"]), level_id),
                 )
-                if cur.rowcount == 0:
-                    raise ValueError(f"Level {level_id} not found")
                 self.conn.execute("DELETE FROM traps WHERE level_id = ?", (level_id,))
                 self._insert_traps(level_id, data.get("traps", []))
         except sqlite3.IntegrityError:
@@ -215,9 +200,7 @@ class Database:
     def delete_level(self, level_id):
         self._require_custom(level_id)
         with self.conn:
-            cur = self.conn.execute("DELETE FROM levels WHERE id = ?", (level_id,))
-        if cur.rowcount == 0:
-            raise ValueError(f"Level {level_id} not found")
+            self.conn.execute("DELETE FROM levels WHERE id = ?", (level_id,))
 
     def sync_official_levels(self, levels):
         """Make the story levels match levels_seed.py. New levels are added,
@@ -267,7 +250,7 @@ class Database:
         return [(r["x"], r["y"]) for r in rows]
 
     def get_completed_runs(self, level_id):
-        """Raw finished runs. Sorting happens in Python with our own merge sort (Phase 7)."""
+        """Raw finished runs. Sorting happens in Python with our own merge sort."""
         rows = self.conn.execute(
             """SELECT u.username, r.time_ms, r.deaths
                FROM runs r JOIN users u ON u.id = r.user_id

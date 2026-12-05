@@ -1,16 +1,15 @@
 from game import config
 from game.scene import Scene
-from ui.account import AccountScene
 from ui.level_select import LevelSelectScene
 from ui.widgets import ButtonList, draw_text
 
 
 class MenuScene(Scene):
-    OPTIONS = ["Story Mode", "Custom Levels", "Account", "Log out", "Quit"]
+    OPTIONS = ["Story Mode", "Custom Levels", "Switch Player", "Quit"]
 
     def __init__(self, manager):
         super().__init__(manager)
-        self.menu = ButtonList(self.OPTIONS, top=260)
+        self.menu = ButtonList(self.OPTIONS, top=270)
 
     def handle_event(self, event):
         choice = self.menu.handle_event(event)
@@ -21,11 +20,9 @@ class MenuScene(Scene):
             self.manager.push(LevelSelectScene(self.manager, official=True))
         elif option == "Custom Levels":
             self.manager.push(LevelSelectScene(self.manager, official=False))
-        elif option == "Account":
-            self.manager.push(AccountScene(self.manager))
-        elif option == "Log out":
+        elif option == "Switch Player":
             self.manager.user = None
-            self.manager.pop()        # back to login
+            self.manager.pop()        # back to the profile screen
         elif option == "Quit":
             self.manager.clear()      # empty stack = game closes
 
