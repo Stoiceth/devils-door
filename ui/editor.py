@@ -3,6 +3,7 @@ import pygame
 from game import config
 from game.scene import Scene
 from game.solver import find_path
+from game.traps import draw_saw, draw_spikes_down, draw_spikes_up
 from ui.widgets import Button, TextInput, button_row, draw_text
 
 T = config.TILE
@@ -16,8 +17,15 @@ TOOL_KEYS = {
     pygame.K_4: "Spike",
     pygame.K_5: "Pop-up",
     pygame.K_6: "Collapse",
+    pygame.K_7: "Falling spike",
+    pygame.K_8: "Saw",
+    pygame.K_9: "Invert",
+    pygame.K_0: "Erase",
 }
-TOOL_NAMES = list(TOOL_KEYS.values())
+BASIC_TOOLS = ["Ground", "Spawn", "Door", "Erase"]
+OBSTACLES = ["Spike", "Pop-up", "Collapse", "Falling spike", "Saw", "Invert"]
+CELL_TRAPS = ("spike", "falling_spike", "saw", "invert")
+DEVIL = {"type": "devil", "delay": 1.2}
 
 
 def blank_grid():
@@ -29,20 +37,12 @@ def blank_grid():
     return grid
 
 
-def draw_spikes(surface, c, r, color):
-    base = (r + 1) * T
-    for i in range(3):
-        left = c * T + i * T / 3
-        pygame.draw.polygon(surface, color,
-                            [(left, base), (left + T / 6, base - T * 0.6), (left + T / 3, base)])
-
-
 class EditorScene(Scene):
     def __init__(self, manager, level_id=None):
         super().__init__(manager)
         self.level_id = level_id
         self.cell_traps = {}      # {(col, row): trap}  one-tile traps the editor paints
-        self.other_traps = []     # traps kept as-is (door_run)
+        self.other_traps = []     # level-wide traps kept as-is (door_run, devil)
         if level_id is None:
             self.name = ""
             self.grid = blank_grid()
@@ -54,13 +54,21 @@ class EditorScene(Scene):
 
         self.tool = "Ground"
         self.state = "edit"       # "edit" | "name"
+        self.menu_open = False
         self.paint_button = None  # 1 = painting, 3 = erasing, None = mouse up
         self.path = None
         self.message = ""
         self.message_color = config.WHITE
 
-        self.toolbar = button_row(TOOL_NAMES + ["Check", "Save", "Back"], 20,
-                                  width=96, height=32, gap=8, font_size=22)
+        self.toolbar = button_row(BASIC_TOOLS + ["Obstacles", "Check", "Save", "Back"], 20,
+                                  width=108, height=32, gap=8, font_size=22)
+        menu_x = self.toolbar["Obstacles"].rect.centerx
+        self.menu_buttons = {
+            label: Button(label, (menu_x, 84 + i * 40), size=(180, 36), font_size=22)
+            for i, label in enumerate(OBSTACLES + ["Devil"])
+        }
+        self.menu_panel = pygame.Rect(menu_x - 100, 58, 200, 292)
+
         cx = config.WIDTH // 2
         self.name_input = TextInput("Level name", (cx - 160, 230, 320, 42), max_len=30)
         self.name_save = Button("Save", (cx - 90, 320), size=(160, 44))
@@ -70,15 +78,16 @@ class EditorScene(Scene):
 
     def _load_traps(self, traps):
         for t in traps:
-            if t["type"] == "spike":
-                self.cell_traps[(t["x"], t["y"])] = dict(t)
-            elif t["type"] == "floor_collapse":
+            kind = t["type"]
+            if kind == "floor_collapse":
                 trigger = t.get("trigger_x", t["x"])
                 for i in range(t.get("width", 1)):
                     for j in range(t.get("height", 1)):
                         x, y = t["x"] + i, t["y"] + j
                         self.cell_traps[(x, y)] = {"type": "floor_collapse", "x": x, "y": y,
                                                    "trigger_x": trigger}
+            elif kind in CELL_TRAPS:
+                self.cell_traps[(t["x"], t["y"])] = dict(t)
             else:
                 self.other_traps.append(dict(t))
 
@@ -89,6 +98,15 @@ class EditorScene(Scene):
             "traps": list(self.cell_traps.values()) + self.other_traps,
         }
 
+    def _has_devil(self):
+        return any(t["type"] == "devil" for t in self.other_traps)
+
+    def _toggle_devil(self):
+        if self._has_devil():
+            self.other_traps = [t for t in self.other_traps if t["type"] != "devil"]
+        else:
+            self.other_traps.append(dict(DEVIL))
+
     def _clear_char(self, ch):
         for row in self.grid:
             for c, value in enumerate(row):
@@ -96,25 +114,36 @@ class EditorScene(Scene):
                     row[c] = "."
 
     def _apply(self, c, r, erase=False):
+        erase = erase or self.tool == "Erase"
         before = (self.grid[r][c], self.cell_traps.get((c, r)))
         self.cell_traps.pop((c, r), None)
+        tool = self.tool
+
         if erase:
             self.grid[r][c] = "."
-        elif self.tool == "Ground":
+        elif tool == "Ground":
             self.grid[r][c] = "#"
-        elif self.tool in ("Spawn", "Door"):
-            ch = "S" if self.tool == "Spawn" else "D"
+        elif tool in ("Spawn", "Door"):
+            ch = "S" if tool == "Spawn" else "D"
             self._clear_char(ch)              # only one spawn and one door
             self.grid[r][c] = ch
-        elif self.tool == "Spike":
-            self.grid[r][c] = "."
-            self.cell_traps[(c, r)] = {"type": "spike", "x": c, "y": r}
-        elif self.tool == "Pop-up":
-            self.grid[r][c] = "."
-            self.cell_traps[(c, r)] = {"type": "spike", "x": c, "y": r, "trigger_x": max(0, c - 2)}
-        elif self.tool == "Collapse":
+        elif tool == "Collapse":
             self.grid[r][c] = "#"
             self.cell_traps[(c, r)] = {"type": "floor_collapse", "x": c, "y": r, "trigger_x": c}
+        else:
+            self.grid[r][c] = "."             # every other obstacle sits in empty air
+            if tool == "Spike":
+                trap = {"type": "spike", "x": c, "y": r}
+            elif tool == "Pop-up":
+                trap = {"type": "spike", "x": c, "y": r, "trigger_x": max(0, c - 2)}
+            elif tool == "Falling spike":
+                trap = {"type": "falling_spike", "x": c, "y": r}
+            elif tool == "Saw":
+                trap = {"type": "saw", "x": c, "y": r, "range": 4, "speed": 120}
+            else:
+                trap = {"type": "invert", "x": c, "y": r}
+            self.cell_traps[(c, r)] = trap
+
         if (self.grid[r][c], self.cell_traps.get((c, r))) != before:
             self.path = None                  # level changed, old path is invalid
 
@@ -163,7 +192,11 @@ class EditorScene(Scene):
         self.message, self.message_color = f"Saved '{self.name}'", config.GREEN
 
     def _toolbar_action(self, label):
-        if label in TOOL_NAMES:
+        if label == "Obstacles":
+            self.menu_open = not self.menu_open
+            return
+        self.menu_open = False
+        if label in BASIC_TOOLS:
             self.tool = label
         elif label == "Check":
             self._check()
@@ -188,10 +221,27 @@ class EditorScene(Scene):
                 self.name_input.handle_event(event)
             return
 
+        if self.menu_open:
+            if key == pygame.K_ESCAPE:
+                self.menu_open = False
+                return
+            for label, button in self.menu_buttons.items():
+                if button.handle_event(event):
+                    if label == "Devil":
+                        self._toggle_devil()
+                    else:
+                        self.tool = label
+                    self.menu_open = False
+                    return
+
         for label, button in self.toolbar.items():
             if button.handle_event(event):
                 self._toolbar_action(label)
                 return
+
+        if self.menu_open and event.type == pygame.MOUSEBUTTONDOWN:
+            self.menu_open = False             # click outside closes the menu, paints nothing
+            return
 
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3)
                 and event.pos[1] >= TOOLBAR_H):
@@ -209,8 +259,29 @@ class EditorScene(Scene):
             self.manager.pop()
 
     def update(self, dt):
-        if self.state == "edit" and self.paint_button:
+        if self.state == "edit" and self.paint_button and not self.menu_open:
             self._paint_at(pygame.mouse.get_pos())   # drag to paint
+
+    def _draw_cell_trap(self, surface, c, r, trap):
+        kind = trap["type"]
+        if kind == "floor_collapse":
+            pygame.draw.rect(surface, (190, 130, 30), (c * T, r * T, T, T))
+            pygame.draw.line(surface, config.DARK, (c * T + 6, r * T + 6), (c * T + T - 6, r * T + T - 6), 2)
+            pygame.draw.line(surface, config.DARK, (c * T + T - 6, r * T + 6), (c * T + 6, r * T + T - 6), 2)
+        elif kind == "spike":
+            color = config.RED if "trigger_x" in trap else config.DARK
+            draw_spikes_up(surface, c, r, T * 0.6, color)
+        elif kind == "falling_spike":
+            draw_spikes_down(surface, c * T, r * T, config.DARK)
+        elif kind == "saw":
+            center = (c * T + T / 2, r * T + T / 2)
+            reach = trap.get("range", 4) * T
+            end = (center[0], center[1] + reach) if trap.get("axis") == "y" else (center[0] + reach, center[1])
+            pygame.draw.line(surface, config.GREY, center, end, 2)
+            draw_saw(surface, center, 0)
+        elif kind == "invert":
+            pygame.draw.rect(surface, config.PURPLE, (c * T + 3, r * T + 3, T - 6, T - 6), border_radius=4)
+            draw_text(surface, "<>", 20, config.WHITE, (c * T + T // 2, r * T + T // 2))
 
     def draw(self, surface):
         surface.fill(config.BG)
@@ -224,13 +295,7 @@ class EditorScene(Scene):
                     pygame.draw.rect(surface, config.WHITE, (c * T + 5, r * T, T - 10, T), border_radius=4)
 
         for (c, r), trap in self.cell_traps.items():
-            if trap["type"] == "floor_collapse":
-                pygame.draw.rect(surface, (190, 130, 30), (c * T, r * T, T, T))
-                pygame.draw.line(surface, config.DARK, (c * T + 6, r * T + 6), (c * T + T - 6, r * T + T - 6), 2)
-                pygame.draw.line(surface, config.DARK, (c * T + T - 6, r * T + 6), (c * T + 6, r * T + T - 6), 2)
-            else:
-                color = config.RED if "trigger_x" in trap else config.DARK
-                draw_spikes(surface, c, r, color)
+            self._draw_cell_trap(surface, c, r, trap)
 
         grid_color = (200, 80, 45)
         for c in range(COLS + 1):
@@ -245,18 +310,34 @@ class EditorScene(Scene):
             for p in points:
                 pygame.draw.circle(surface, config.WHITE, p, 4)
 
+        # toolbar
         pygame.draw.rect(surface, config.DARK, (0, 0, config.WIDTH, TOOLBAR_H))
         for label, button in self.toolbar.items():
-            if label in TOOL_NAMES:
+            if label in BASIC_TOOLS:
                 button.draw(surface, highlight=(label == self.tool))
+            elif label == "Obstacles":
+                button.draw(surface, highlight=(self.menu_open or self.tool in OBSTACLES))
             else:
                 button.draw(surface)
+
         cx = config.WIDTH // 2
         if self.message:
             draw_text(surface, self.message, 20, self.message_color, (cx, 48))
         else:
-            draw_text(surface, f"{self.name or 'New level'}  -  Tool: {self.tool}  -  right-click erases",
+            devil = "  -  Devil ON" if self._has_devil() else ""
+            draw_text(surface, f"{self.name or 'New level'}  -  Tool: {self.tool}{devil}  -  right-click erases",
                       20, config.WHITE, (cx, 48))
+
+        # obstacle menu
+        if self.menu_open:
+            pygame.draw.rect(surface, config.DARK, self.menu_panel, border_radius=8)
+            pygame.draw.rect(surface, config.YELLOW, self.menu_panel, width=2, border_radius=8)
+            for label, button in self.menu_buttons.items():
+                if label == "Devil":
+                    button.label = f"Devil: {'ON' if self._has_devil() else 'OFF'}"
+                    button.draw(surface)
+                else:
+                    button.draw(surface, highlight=True if label == self.tool else None)
 
         if self.state == "name":
             shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
@@ -264,4 +345,4 @@ class EditorScene(Scene):
             surface.blit(shade, (0, 0))
             self.name_input.draw(surface)
             self.name_save.draw(surface)
-            self.name_cancel.draw(surface)
+            self.name_cancel.draw(surface) 

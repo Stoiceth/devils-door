@@ -22,9 +22,11 @@ class Player:
         if self.vy < 0:          # let go early = shorter jump
             self.vy *= 0.5
 
-    def update(self, dt, level, keys):
+    def update(self, dt, level, keys, inverted=False):
         right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
         left = keys[pygame.K_LEFT] or keys[pygame.K_a]
+        if inverted:
+            left, right = right, left
         self.vx = (right - left) * config.MOVE_SPEED
 
         self.vy = min(self.vy + config.GRAVITY * dt, config.MAX_FALL)

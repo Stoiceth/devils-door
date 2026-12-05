@@ -99,7 +99,7 @@ class PlayScene(Scene):
             return
         self.elapsed += dt
         self.traps.update(dt, self.player.rect)
-        self.player.update(dt, self.level, pygame.key.get_pressed())
+        self.player.update(dt, self.level, pygame.key.get_pressed(), inverted=self.traps.inverted)
 
         if self.player.rect.top > config.HEIGHT:
             self._die("fall")
@@ -118,6 +118,8 @@ class PlayScene(Scene):
         draw_text(surface, f"Deaths: {self.deaths}", 28, config.DARK, (80, 24))
         draw_text(surface, self.level.name, 28, config.DARK, (config.WIDTH // 2, 24))
         draw_text(surface, f"{self.elapsed:.2f}s", 28, config.DARK, (config.WIDTH - 170, 24))
+        if self.traps.inverted and not self.won:
+            draw_text(surface, "CONTROLS INVERTED!", 26, config.PURPLE, (config.WIDTH // 2, 54))
 
         if not self.won:
             self.pause_button.draw(surface)
