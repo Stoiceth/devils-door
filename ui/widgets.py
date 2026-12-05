@@ -52,3 +52,60 @@ class TextInput:
         max_w = self.rect.width - 20
         area = pygame.Rect(max(0, image.get_width() - max_w), 0, max_w, image.get_height())
         surface.blit(image, (self.rect.left + 10, self.rect.centery - image.get_height() // 2), area)
+
+class Button:
+    """Clickable button. handle_event returns True when clicked."""
+
+    def __init__(self, label, center, size=(320, 48), font_size=32):
+        self.label = label
+        self.rect = pygame.Rect(0, 0, *size)
+        self.rect.center = center
+        self.font_size = font_size
+        self.hover = False
+
+    def handle_event(self, event):
+        if event.type == pygame.MOUSEMOTION:
+            self.hover = self.rect.collidepoint(event.pos)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            return self.rect.collidepoint(event.pos)
+        return False
+
+    def draw(self, surface, highlight=None):
+        lit = self.hover if highlight is None else highlight
+        bg = config.YELLOW if lit else (60, 30, 30)
+        fg = config.DARK if lit else config.WHITE
+        pygame.draw.rect(surface, bg, self.rect, border_radius=8)
+        pygame.draw.rect(surface, config.YELLOW, self.rect, width=2, border_radius=8)
+        draw_text(surface, self.label, self.font_size, fg, self.rect.center)
+
+
+class ButtonList:
+    """Vertical list of buttons that works with both keyboard and mouse.
+    Keyboard: Up/Down + Enter. Mouse: hover + click.
+    handle_event returns the index of the chosen option, or None."""
+
+    def __init__(self, labels, top, spacing=56, size=(320, 48)):
+        cx = config.WIDTH // 2
+        self.buttons = [Button(label, (cx, top + i * spacing), size) for i, label in enumerate(labels)]
+        self.selected = 0
+
+    def handle_event(self, event):
+        n = len(self.buttons)
+        if event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_UP, pygame.K_w):
+                self.selected = (self.selected - 1) % n
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                self.selected = (self.selected + 1) % n
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                return self.selected
+            return None
+        for i, button in enumerate(self.buttons):
+            if button.handle_event(event):
+                return i
+            if event.type == pygame.MOUSEMOTION and button.hover:
+                self.selected = i       # mouse and keyboard share one highlight
+        return None
+
+    def draw(self, surface):
+        for i, button in enumerate(self.buttons):
+            button.draw(surface, highlight=(i == self.selected))

@@ -2,7 +2,7 @@ import pygame
 
 from game import config
 from game.scene import Scene
-from ui.widgets import TextInput, draw_text
+from ui.widgets import Button, ButtonList, TextInput, draw_text
 
 
 class AccountScene(Scene):
@@ -10,50 +10,55 @@ class AccountScene(Scene):
 
     def __init__(self, manager):
         super().__init__(manager)
-        self.selected = 0
+        cx = config.WIDTH // 2
+        self.menu = ButtonList(self.OPTIONS, top=230)
         self.state = "menu"          # "menu" | "rename" | "confirm_delete"
         self.message = ""
         self.message_color = config.WHITE
-        self.input = TextInput("New username", (config.WIDTH // 2 - 150, 280, 300, 42))
+        self.input = TextInput("New username", (cx - 150, 260, 300, 42))
+        self.save_button = Button("Save", (cx - 90, 350), size=(160, 44))
+        self.cancel_button = Button("Cancel", (cx + 90, 350), size=(160, 44))
+        self.yes_button = Button("Yes, delete", (cx - 110, 360), size=(200, 44))
+        self.no_button = Button("Cancel", (cx + 110, 360), size=(200, 44))
+
+    def _back_to_menu(self):
+        self.state = "menu"
+        self.input.active = False
 
     def handle_event(self, event):
-        if self.state == "rename":
-            self.input.handle_event(event)
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_RETURN:
-                    self._rename()
-                elif event.key == pygame.K_ESCAPE:
-                    self.state = "menu"
-                    self.input.active = False
-            return
+        key = event.key if event.type == pygame.KEYDOWN else None
 
-        if event.type != pygame.KEYDOWN:
+        if self.state == "rename":
+            if self.save_button.handle_event(event) or key == pygame.K_RETURN:
+                self._rename()
+            elif self.cancel_button.handle_event(event) or key == pygame.K_ESCAPE:
+                self._back_to_menu()
+            else:
+                self.input.handle_event(event)
             return
 
         if self.state == "confirm_delete":
-            if event.key == pygame.K_y:
+            if self.yes_button.handle_event(event) or key == pygame.K_y:
                 self._delete()
-            elif event.key in (pygame.K_n, pygame.K_ESCAPE):
-                self.state = "menu"
+            elif self.no_button.handle_event(event) or key in (pygame.K_n, pygame.K_ESCAPE):
+                self._back_to_menu()
             return
 
-        if event.key in (pygame.K_UP, pygame.K_w):
-            self.selected = (self.selected - 1) % len(self.OPTIONS)
-        elif event.key in (pygame.K_DOWN, pygame.K_s):
-            self.selected = (self.selected + 1) % len(self.OPTIONS)
-        elif event.key == pygame.K_ESCAPE:
+        if key == pygame.K_ESCAPE:
             self.manager.pop()
-        elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
-            choice = self.OPTIONS[self.selected]
-            self.message = ""
-            if choice == "Change username":
-                self.state = "rename"
-                self.input.text = self.manager.user["username"]
-                self.input.active = True
-            elif choice == "Delete account":
-                self.state = "confirm_delete"
-            else:
-                self.manager.pop()
+            return
+        choice = self.menu.handle_event(event)
+        if choice is None:
+            return
+        self.message = ""
+        if choice == 0:
+            self.state = "rename"
+            self.input.text = self.manager.user["username"]
+            self.input.active = True
+        elif choice == 1:
+            self.state = "confirm_delete"
+        else:
+            self.manager.pop()
 
     def _rename(self):
         try:
@@ -63,8 +68,7 @@ class AccountScene(Scene):
             return
         self.manager.user["username"] = self.input.text.strip()
         self.message, self.message_color = "Username updated", config.GREEN
-        self.state = "menu"
-        self.input.active = False
+        self._back_to_menu()
 
     def _delete(self):
         self.manager.db.delete_user(self.manager.user["id"])
@@ -80,15 +84,14 @@ class AccountScene(Scene):
 
         if self.state == "rename":
             self.input.draw(surface)
-            draw_text(surface, "ENTER save   |   ESC cancel", 22, config.WHITE, (cx, 350))
+            self.save_button.draw(surface)
+            self.cancel_button.draw(surface)
         elif self.state == "confirm_delete":
-            draw_text(surface, "Delete this account and all its runs?", 32, config.RED, (cx, 260))
-            draw_text(surface, "Y = delete   |   N = cancel", 28, config.WHITE, (cx, 310))
+            draw_text(surface, "Delete this account and all its runs?", 32, config.RED, (cx, 280))
+            self.yes_button.draw(surface)
+            self.no_button.draw(surface)
         else:
-            for i, option in enumerate(self.OPTIONS):
-                color = config.YELLOW if i == self.selected else config.WHITE
-                label = f"> {option} <" if i == self.selected else option
-                draw_text(surface, label, 36, color, (cx, 230 + i * 55))
+            self.menu.draw(surface)
 
         if self.message:
-            draw_text(surface, self.message, 26, self.message_color, (cx, 430))
+            draw_text(surface, self.message, 26, self.message_color, (cx, 440))

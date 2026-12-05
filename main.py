@@ -12,7 +12,8 @@ def main():
     db.sync_official_levels(LEVELS)
 
     pygame.init()
-    screen = pygame.display.set_mode((config.WIDTH, config.HEIGHT))
+    screen = pygame.display.set_mode(
+        (config.WIDTH, config.HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
     pygame.display.set_caption(config.TITLE)
     clock = pygame.time.Clock()
 
@@ -26,6 +27,9 @@ def main():
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
+                    pygame.display.toggle_fullscreen()
+                    continue
                 if manager.is_empty():
                     break
                 manager.current.handle_event(event)
