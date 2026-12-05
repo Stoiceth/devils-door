@@ -109,3 +109,13 @@ class ButtonList:
     def draw(self, surface):
         for i, button in enumerate(self.buttons):
             button.draw(surface, highlight=(i == self.selected))
+
+def button_row(labels, y, width=150, height=40, gap=12, font_size=26):
+    """Buttons side by side, centered on the screen. Returns {label: Button}, in order."""
+    total = len(labels) * width + (len(labels) - 1) * gap
+    left = (config.WIDTH - total) // 2
+    return {
+        label: Button(label, (left + i * (width + gap) + width // 2, y),
+                      size=(width, height), font_size=font_size)
+        for i, label in enumerate(labels)
+    }

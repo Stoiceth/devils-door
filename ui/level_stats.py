@@ -4,7 +4,7 @@ from game import config
 from game.level import Level
 from game.scene import Scene
 from game.stats import build_leaderboard, death_heatmap
-from ui.widgets import draw_text
+from ui.widgets import Button, draw_text
 
 T = config.TILE
 PANEL_W = 330
@@ -19,6 +19,8 @@ class LevelStatsScene(Scene):
         self.board = build_leaderboard(db.get_completed_runs(level_id))
         self.total_deaths = sum(self.heat.values())
         self.overlay = self._render_heatmap()
+        self.back_button = Button("Back", (config.WIDTH - PANEL_W // 2, config.HEIGHT - 35),
+                                  size=(140, 40), font_size=26)
 
     def _render_heatmap(self):
         surf = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
@@ -31,7 +33,8 @@ class LevelStatsScene(Scene):
         return surf
 
     def handle_event(self, event):
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+        if self.back_button.handle_event(event) or (
+                event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
             self.manager.pop()
 
     def draw(self, surface):
@@ -54,4 +57,4 @@ class LevelStatsScene(Scene):
             line = f"{i}. {run['username']}   {run['time_ms'] / 1000:.2f}s   {run['deaths']}d"
             color = config.YELLOW if i == 1 else config.WHITE
             draw_text(surface, line, 26, color, (cx, 70 + i * 34))
-        draw_text(surface, "ESC back", 24, config.WHITE, (cx, config.HEIGHT - 30))
+        self.back_button.draw(surface)

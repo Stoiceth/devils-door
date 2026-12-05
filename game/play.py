@@ -6,7 +6,7 @@ from game.player import Player
 from game.scene import Scene
 from game.traps import TrapSystem
 from ui.pause import PauseScene
-from ui.widgets import draw_text
+from ui.widgets import Button, button_row, draw_text
 
 JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
 
@@ -18,8 +18,15 @@ class PlayScene(Scene):
         self.level_id = level_id
         self.level = Level(data)
         self.traps = TrapSystem(self.level, data["traps"])
-        self.next_id = manager.db.next_official_level_id(level_id) if data["official"] else None
         self.is_story = data["official"]
+        self.next_id = manager.db.next_official_level_id(level_id) if self.is_story else None
+
+        labels = ["Retry"] + (["Next level"] if self.next_id else []) + ["Levels"]
+        self.win_buttons = button_row(labels, config.HEIGHT // 2 + 85, width=170)
+        self.pause_button = Button("Pause", (config.WIDTH - 55, 24), size=(90, 32), font_size=22)
+        self.shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
+        self.shade.fill((0, 0, 0, 140))
+
         self.run_id = None
         self._start_run()
 
@@ -52,21 +59,38 @@ class PlayScene(Scene):
         self.traps.reset()
         self.player = Player(*self.level.spawn_pos())
 
+    # ---------- actions ----------
+
+    def _win_action(self, action):
+        if action == "Retry":
+            self._start_run()
+        elif action == "Next level" and self.next_id:
+            self.manager.replace(PlayScene(self.manager, self.next_id))
+        elif action == "Levels":
+            self.manager.pop()
+
     # ---------- scene ----------
 
     def handle_event(self, event):
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
-                if self.won:
-                    self.manager.pop()            # back to level select
-                else:
-                    self.manager.push(PauseScene(self.manager, self))
-            elif event.key in JUMP_KEYS:
-                self.player.queue_jump()
-            elif event.key == pygame.K_r and self.won:
-                self._start_run()
-            elif event.key == pygame.K_n and self.won and self.next_id:
-                self.manager.replace(PlayScene(self.manager, self.next_id))
+        key = event.key if event.type == pygame.KEYDOWN else None
+
+        if self.won:
+            for label, button in self.win_buttons.items():
+                if button.handle_event(event):
+                    self._win_action(label)
+                    return
+            if key == pygame.K_r:
+                self._win_action("Retry")
+            elif key == pygame.K_n:
+                self._win_action("Next level")
+            elif key == pygame.K_ESCAPE:
+                self._win_action("Levels")
+            return
+
+        if self.pause_button.handle_event(event) or key == pygame.K_ESCAPE:
+            self.manager.push(PauseScene(self.manager, self))
+        elif key in JUMP_KEYS:
+            self.player.queue_jump()
         elif event.type == pygame.KEYUP and event.key in JUMP_KEYS:
             self.player.release_jump()
 
@@ -93,15 +117,17 @@ class PlayScene(Scene):
         self.player.draw(surface)
         draw_text(surface, f"Deaths: {self.deaths}", 28, config.DARK, (80, 24))
         draw_text(surface, self.level.name, 28, config.DARK, (config.WIDTH // 2, 24))
-        draw_text(surface, f"{self.elapsed:.2f}s", 28, config.DARK, (config.WIDTH - 70, 24))
-        if self.won:
-            cx, cy = config.WIDTH // 2, config.HEIGHT // 2
-            draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 50))
-            draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy))
-            if self.next_id:
-                hint = "R retry   |   N next level   |   ESC levels"
-            elif self.is_story:
-                hint = "You beat the final level!   R retry   |   ESC levels"
-            else:
-                hint = "R retry   |   ESC levels"
-            draw_text(surface, hint, 28, config.WHITE, (cx, cy + 45))
+        draw_text(surface, f"{self.elapsed:.2f}s", 28, config.DARK, (config.WIDTH - 170, 24))
+
+        if not self.won:
+            self.pause_button.draw(surface)
+            return
+
+        surface.blit(self.shade, (0, 0))
+        cx, cy = config.WIDTH // 2, config.HEIGHT // 2
+        draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 60))
+        draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy - 10))
+        if self.is_story and not self.next_id:
+            draw_text(surface, "You beat the final level!", 30, config.YELLOW, (cx, cy + 30))
+        for button in self.win_buttons.values():
+            button.draw(surface)

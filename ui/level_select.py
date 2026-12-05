@@ -6,7 +6,7 @@ from game.progress import unlocked_flags
 from game.scene import Scene
 from ui.editor import EditorScene
 from ui.level_stats import LevelStatsScene
-from ui.widgets import draw_text
+from ui.widgets import button_row, draw_text
 
 VISIBLE = 7   # levels shown at once; the list scrolls with the selection
 
@@ -19,6 +19,10 @@ class LevelSelectScene(Scene):
         self.confirm_delete = False
         self.message = ""
         self.message_color = config.GREEN
+        labels = (["Play", "Stats", "Back"] if official else
+                  ["Play", "Stats", "Edit", "New", "Delete", "Back"])
+        self.actions = button_row(labels, config.HEIGHT - 45, width=140)
+        self.confirm_buttons = button_row(["Yes, delete", "Cancel"], config.HEIGHT - 45, width=170)
         self.refresh()
 
     def refresh(self):
@@ -37,6 +41,16 @@ class LevelSelectScene(Scene):
     def _selected_id(self):
         return self.levels[self.selected]["id"]
 
+    def _visible(self):
+        """(index, rect) for each level row currently on screen."""
+        start = max(0, min(self.selected - VISIBLE // 2, len(self.levels) - VISIBLE))
+        rows = []
+        for i in range(start, min(start + VISIBLE, len(self.levels))):
+            rect = pygame.Rect(0, 0, 600, 40)
+            rect.center = (config.WIDTH // 2, 150 + (i - start) * 46)
+            rows.append((i, rect))
+        return rows
+
     def _open(self, make_scene):
         """Open a scene that loads from the database. A broken level shows an error, not a crash."""
         try:
@@ -44,75 +58,110 @@ class LevelSelectScene(Scene):
         except (ValueError, KeyError) as e:
             self.message, self.message_color = f"Could not open level: {e}", config.RED
 
-    def handle_event(self, event):
-        if event.type != pygame.KEYDOWN:
-            return
+    def _delete(self):
+        try:
+            self.manager.db.delete_level(self._selected_id())
+            self.message, self.message_color = "Level deleted", config.GREEN
+        except ValueError as e:
+            self.message, self.message_color = str(e), config.RED
+        self.confirm_delete = False
+        self.refresh()
 
-        if self.confirm_delete:
-            if event.key == pygame.K_y:
-                try:
-                    self.manager.db.delete_level(self._selected_id())
-                    self.message, self.message_color = "Level deleted", config.GREEN
-                except ValueError as e:
-                    self.message, self.message_color = str(e), config.RED
-                self.refresh()
-            self.confirm_delete = False
-            return
-
+    def _do(self, action):
+        """One place for every action, used by both buttons and keys."""
         self.message = ""
-        if event.key == pygame.K_ESCAPE:
+        if action == "Back":
             self.manager.pop()
-        elif event.key == pygame.K_n and not self.official:
-            self.manager.push(EditorScene(self.manager))
-        elif not self.levels:
             return
-        elif event.key in (pygame.K_UP, pygame.K_w):
-            self.selected = (self.selected - 1) % len(self.levels)
-        elif event.key in (pygame.K_DOWN, pygame.K_s):
-            self.selected = (self.selected + 1) % len(self.levels)
-        elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+        if action == "New":
+            self.manager.push(EditorScene(self.manager))
+            return
+        if not self.levels:
+            return
+        if action == "Play":
             if self.unlocked[self.selected]:
                 self._open(lambda: PlayScene(self.manager, self._selected_id()))
             else:
                 self.message, self.message_color = "Locked: beat the previous level first", config.RED
-        elif event.key == pygame.K_l:
+        elif action == "Stats":
             self._open(lambda: LevelStatsScene(self.manager, self._selected_id()))
-        elif event.key == pygame.K_e and not self.official:
+        elif action == "Edit":
             self._open(lambda: EditorScene(self.manager, self._selected_id()))
-        elif event.key in (pygame.K_DELETE, pygame.K_x) and not self.official:
+        elif action == "Delete":
             self.confirm_delete = True
+
+    def handle_event(self, event):
+        key = event.key if event.type == pygame.KEYDOWN else None
+
+        if self.confirm_delete:
+            if self.confirm_buttons["Yes, delete"].handle_event(event) or key == pygame.K_y:
+                self._delete()
+            elif self.confirm_buttons["Cancel"].handle_event(event) or key is not None:
+                self.confirm_delete = False
+            return
+
+        for label, button in self.actions.items():
+            if button.handle_event(event):
+                self._do(label)
+                return
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for i, rect in self._visible():
+                if rect.collidepoint(event.pos):
+                    if i == self.selected:
+                        self._do("Play")      # click a selected level again to play it
+                    else:
+                        self.selected = i
+                    return
+        elif event.type == pygame.MOUSEWHEEL and self.levels:
+            self.selected = max(0, min(len(self.levels) - 1, self.selected - event.y))
+        elif key == pygame.K_ESCAPE:
+            self._do("Back")
+        elif key in (pygame.K_UP, pygame.K_w) and self.levels:
+            self.selected = (self.selected - 1) % len(self.levels)
+        elif key in (pygame.K_DOWN, pygame.K_s) and self.levels:
+            self.selected = (self.selected + 1) % len(self.levels)
+        elif key in (pygame.K_RETURN, pygame.K_SPACE):
+            self._do("Play")
+        elif key == pygame.K_l:
+            self._do("Stats")
+        elif not self.official:
+            if key == pygame.K_n:
+                self._do("New")
+            elif key == pygame.K_e:
+                self._do("Edit")
+            elif key in (pygame.K_DELETE, pygame.K_x):
+                self._do("Delete")
 
     def draw(self, surface):
         surface.fill(config.DARK)
         cx = config.WIDTH // 2
-        title = "STORY MODE" if self.official else "CUSTOM LEVELS"
-        draw_text(surface, title, 56, config.YELLOW, (cx, 70))
+        draw_text(surface, "STORY MODE" if self.official else "CUSTOM LEVELS", 56, config.YELLOW, (cx, 70))
 
         if not self.levels:
-            empty = "No story levels" if self.official else "No custom levels yet - press N to create one"
+            empty = "No story levels" if self.official else "No custom levels yet - click New to create one"
             draw_text(surface, empty, 30, config.WHITE, (cx, 250))
 
-        start = max(0, min(self.selected - VISIBLE // 2, len(self.levels) - VISIBLE))
-        for i in range(start, min(start + VISIBLE, len(self.levels))):
+        for i, rect in self._visible():
             level = self.levels[i]
-            if not self.unlocked[i]:
-                label, color = f"[LOCKED] {level['name']}", config.GREY
+            locked = not self.unlocked[i]
+            if locked:
+                label = f"[LOCKED] {level['name']}"
             else:
-                done = "  (cleared)" if level["id"] in self.completed else ""
-                label = level["name"] + done
-                color = config.WHITE
+                label = level["name"] + ("  (cleared)" if level["id"] in self.completed else "")
             if i == self.selected:
-                label = f"> {label} <"
-                color = config.YELLOW if self.unlocked[i] else config.GREY
-            draw_text(surface, label, 34, color, (cx, 150 + (i - start) * 46))
+                pygame.draw.rect(surface, (60, 30, 30), rect, border_radius=8)
+                pygame.draw.rect(surface, config.YELLOW, rect, width=2, border_radius=8)
+            color = config.GREY if locked else (config.YELLOW if i == self.selected else config.WHITE)
+            draw_text(surface, label, 32, color, rect.center)
 
         if self.confirm_delete:
             name = self.levels[self.selected]["name"]
-            draw_text(surface, f"Delete '{name}'?  Y = yes, any other key = cancel",
-                      28, config.RED, (cx, 480))
-        elif self.message:
-            draw_text(surface, self.message, 28, self.message_color, (cx, 480))
-
-        hint = ("ENTER play  |  L stats  |  ESC back" if self.official else
-                "ENTER play  |  L stats  |  E edit  |  N new  |  DEL delete  |  ESC back")
-        draw_text(surface, hint, 22, config.WHITE, (cx, config.HEIGHT - 25))
+            draw_text(surface, f"Delete '{name}'?", 28, config.RED, (cx, 462))
+            for button in self.confirm_buttons.values():
+                button.draw(surface)
+        else:
+            if self.message:
+                draw_text(surface, self.message, 26, self.message_color, (cx, 462))
+            for button in self.actions.values():
+                button.draw(surface)

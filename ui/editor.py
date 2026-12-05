@@ -3,19 +3,21 @@ import pygame
 from game import config
 from game.scene import Scene
 from game.solver import find_path
-from ui.widgets import TextInput, draw_text
+from ui.widgets import Button, TextInput, button_row, draw_text
 
 T = config.TILE
 COLS, ROWS = config.WIDTH // T, config.HEIGHT // T
+TOOLBAR_H = 60          # the top two rows are the toolbar
 
-TOOLS = {
+TOOL_KEYS = {
     pygame.K_1: "Ground",
     pygame.K_2: "Spawn",
     pygame.K_3: "Door",
     pygame.K_4: "Spike",
-    pygame.K_5: "Pop-up spike",
-    pygame.K_6: "Collapse floor",
+    pygame.K_5: "Pop-up",
+    pygame.K_6: "Collapse",
 }
+TOOL_NAMES = list(TOOL_KEYS.values())
 
 
 def blank_grid():
@@ -52,10 +54,17 @@ class EditorScene(Scene):
 
         self.tool = "Ground"
         self.state = "edit"       # "edit" | "name"
+        self.paint_button = None  # 1 = painting, 3 = erasing, None = mouse up
         self.path = None
         self.message = ""
         self.message_color = config.WHITE
-        self.name_input = TextInput("Level name", (config.WIDTH // 2 - 160, 250, 320, 42), max_len=30)
+
+        self.toolbar = button_row(TOOL_NAMES + ["Check", "Save", "Back"], 20,
+                                  width=96, height=32, gap=8, font_size=22)
+        cx = config.WIDTH // 2
+        self.name_input = TextInput("Level name", (cx - 160, 230, 320, 42), max_len=30)
+        self.name_save = Button("Save", (cx - 90, 320), size=(160, 44))
+        self.name_cancel = Button("Cancel", (cx + 90, 320), size=(160, 44))
 
     # ---------- data ----------
 
@@ -100,14 +109,19 @@ class EditorScene(Scene):
         elif self.tool == "Spike":
             self.grid[r][c] = "."
             self.cell_traps[(c, r)] = {"type": "spike", "x": c, "y": r}
-        elif self.tool == "Pop-up spike":
+        elif self.tool == "Pop-up":
             self.grid[r][c] = "."
             self.cell_traps[(c, r)] = {"type": "spike", "x": c, "y": r, "trigger_x": max(0, c - 2)}
-        elif self.tool == "Collapse floor":
+        elif self.tool == "Collapse":
             self.grid[r][c] = "#"
             self.cell_traps[(c, r)] = {"type": "floor_collapse", "x": c, "y": r, "trigger_x": c}
         if (self.grid[r][c], self.cell_traps.get((c, r))) != before:
             self.path = None                  # level changed, old path is invalid
+
+    def _paint_at(self, pos):
+        c, r = pos[0] // T, pos[1] // T
+        if 0 <= c < COLS and TOOLBAR_H // T <= r < ROWS:
+            self._apply(c, r, erase=(self.paint_button == 3))
 
     # ---------- actions ----------
 
@@ -126,10 +140,15 @@ class EditorScene(Scene):
             return
         if self.level_id is None:
             self.state = "name"
+            self.paint_button = None
             self.name_input.text = self.name
             self.name_input.active = True
         else:
             self._save()
+
+    def _close_name(self):
+        self.state = "edit"
+        self.name_input.active = False
 
     def _save(self):
         db = self.manager.db
@@ -143,43 +162,55 @@ class EditorScene(Scene):
             return
         self.message, self.message_color = f"Saved '{self.name}'", config.GREEN
 
+    def _toolbar_action(self, label):
+        if label in TOOL_NAMES:
+            self.tool = label
+        elif label == "Check":
+            self._check()
+        elif label == "Save":
+            self._request_save()
+        elif label == "Back":
+            self.manager.pop()
+
     # ---------- scene ----------
 
     def handle_event(self, event):
+        key = event.key if event.type == pygame.KEYDOWN else None
+
         if self.state == "name":
-            self.name_input.handle_event(event)
-            if event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_RETURN:
-                    self.name = self.name_input.text.strip()
-                    self.state = "edit"
-                    self.name_input.active = False
-                    self._save()
-                elif event.key == pygame.K_ESCAPE:
-                    self.state = "edit"
-                    self.name_input.active = False
+            if self.name_save.handle_event(event) or key == pygame.K_RETURN:
+                self.name = self.name_input.text.strip()
+                self._close_name()
+                self._save()
+            elif self.name_cancel.handle_event(event) or key == pygame.K_ESCAPE:
+                self._close_name()
+            else:
+                self.name_input.handle_event(event)
             return
 
-        if event.type != pygame.KEYDOWN:
-            return
-        if event.key in TOOLS:
-            self.tool = TOOLS[event.key]
-        elif event.key == pygame.K_v:
+        for label, button in self.toolbar.items():
+            if button.handle_event(event):
+                self._toolbar_action(label)
+                return
+
+        if (event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3)
+                and event.pos[1] >= TOOLBAR_H):
+            self.paint_button = event.button     # painting starts only from a click inside the grid
+            self._paint_at(event.pos)
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == self.paint_button:
+            self.paint_button = None
+        elif key in TOOL_KEYS:
+            self.tool = TOOL_KEYS[key]
+        elif key == pygame.K_v:
             self._check()
-        elif event.key == pygame.K_s and event.mod & pygame.KMOD_CTRL:
+        elif key == pygame.K_s and event.mod & pygame.KMOD_CTRL:
             self._request_save()
-        elif event.key == pygame.K_ESCAPE:
+        elif key == pygame.K_ESCAPE:
             self.manager.pop()
 
     def update(self, dt):
-        if self.state != "edit":
-            return
-        left, _, right = pygame.mouse.get_pressed()
-        if not (left or right):
-            return
-        mx, my = pygame.mouse.get_pos()
-        c, r = mx // T, my // T
-        if 0 <= c < COLS and 0 <= r < ROWS:
-            self._apply(c, r, erase=right)
+        if self.state == "edit" and self.paint_button:
+            self._paint_at(pygame.mouse.get_pos())   # drag to paint
 
     def draw(self, surface):
         surface.fill(config.BG)
@@ -214,18 +245,23 @@ class EditorScene(Scene):
             for p in points:
                 pygame.draw.circle(surface, config.WHITE, p, 4)
 
+        pygame.draw.rect(surface, config.DARK, (0, 0, config.WIDTH, TOOLBAR_H))
+        for label, button in self.toolbar.items():
+            if label in TOOL_NAMES:
+                button.draw(surface, highlight=(label == self.tool))
+            else:
+                button.draw(surface)
         cx = config.WIDTH // 2
-        pygame.draw.rect(surface, config.DARK, (0, 0, config.WIDTH, 58))
-        draw_text(surface, f"EDITOR - {self.name or 'New level'} - Tool: {self.tool}", 26, config.WHITE, (cx, 16))
         if self.message:
-            draw_text(surface, self.message, 24, self.message_color, (cx, 42))
-        pygame.draw.rect(surface, config.DARK, (0, config.HEIGHT - 24, config.WIDTH, 24))
-        draw_text(surface, "1 Ground 2 Spawn 3 Door 4 Spike 5 Pop-up 6 Collapse | Right-click erase | V check | Ctrl+S save | ESC",
-                  20, config.WHITE, (cx, config.HEIGHT - 12))
+            draw_text(surface, self.message, 20, self.message_color, (cx, 48))
+        else:
+            draw_text(surface, f"{self.name or 'New level'}  -  Tool: {self.tool}  -  right-click erases",
+                      20, config.WHITE, (cx, 48))
 
         if self.state == "name":
             shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
             shade.fill((0, 0, 0, 170))
             surface.blit(shade, (0, 0))
             self.name_input.draw(surface)
-            draw_text(surface, "ENTER save   |   ESC cancel", 24, config.WHITE, (cx, 320))
+            self.name_save.draw(surface)
+            self.name_cancel.draw(surface)
