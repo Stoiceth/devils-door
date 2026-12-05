@@ -50,6 +50,21 @@ class DatabaseTests(unittest.TestCase):
         uid = self.db.create_user("ana", "secret123")
         with self.assertRaises(ValueError):
             self.db.rename_user(uid, "Zeth")
-            
+
+    def test_story_levels_are_protected(self):
+        self.db.sync_official_levels([LEVEL])
+        lid = self.db.list_levels(official=True)[0]["id"]
+        with self.assertRaises(ValueError):
+            self.db.delete_level(lid)
+        with self.assertRaises(ValueError):
+            self.db.update_level(lid, LEVEL)
+
+    def test_sync_updates_existing_story_level(self):
+        self.db.sync_official_levels([LEVEL])
+        self.db.sync_official_levels([{**LEVEL, "traps": []}])
+        levels = self.db.list_levels(official=True)
+        self.assertEqual(len(levels), 1)
+        self.assertEqual(self.db.get_level(levels[0]["id"])["traps"], [])
+        
 if __name__ == "__main__":
     unittest.main()

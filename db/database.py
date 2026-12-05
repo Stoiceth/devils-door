@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS levels (
     author_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
     layout      TEXT NOT NULL,
     order_index INTEGER NOT NULL DEFAULT 0,
+    official    INTEGER NOT NULL DEFAULT 0 CHECK (official IN (0, 1)),
     created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -71,6 +72,14 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")   # SQLite ignores FKs without this
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self):
+        """Upgrade databases created before the 'official' column existed."""
+        columns = {row["name"] for row in self.conn.execute("PRAGMA table_info(levels)")}
+        if "official" not in columns:
+            with self.conn:
+                self.conn.execute("ALTER TABLE levels ADD COLUMN official INTEGER NOT NULL DEFAULT 0")
 
     def close(self):
         self.conn.close()
@@ -143,14 +152,16 @@ class Database:
              for t in traps],
         )
 
-    def list_levels(self):
-        rows = self.conn.execute("SELECT id, name FROM levels ORDER BY order_index, id")
+    def list_levels(self, official):
+        rows = self.conn.execute(
+            "SELECT id, name FROM levels WHERE official = ? ORDER BY order_index, id",
+            (int(official),))
         return [dict(r) for r in rows]
 
     def get_level(self, level_id):
-        """Returns {id, name, tiles, traps}: the same shape the game's Level class reads."""
+        """Returns {id, name, official, tiles, traps}: the shape the game's Level class reads."""
         row = self.conn.execute(
-            "SELECT id, name, layout FROM levels WHERE id = ?", (level_id,)).fetchone()
+            "SELECT id, name, layout, official FROM levels WHERE id = ?", (level_id,)).fetchone()
         if row is None:
             raise ValueError(f"Level {level_id} not found")
         traps = [
@@ -158,7 +169,7 @@ class Database:
             for t in self.conn.execute(
                 "SELECT type, params FROM traps WHERE level_id = ? ORDER BY id", (level_id,))
         ]
-        return {"id": row["id"], "name": row["name"],
+        return {"id": row["id"], "name": row["name"], "official": bool(row["official"]),
                 "tiles": json.loads(row["layout"]), "traps": traps}
 
     def save_level(self, data, author_id=None):
@@ -178,7 +189,15 @@ class Database:
             raise ValueError(f"Could not save level: {e}") from None
         return cur.lastrowid
 
+    def _require_custom(self, level_id):
+        row = self.conn.execute("SELECT official FROM levels WHERE id = ?", (level_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Level {level_id} not found")
+        if row["official"]:
+            raise ValueError("Story levels can't be edited or deleted")
+
     def update_level(self, level_id, data):
+        self._require_custom(level_id)
         self._check_level(data)
         try:
             with self.conn:
@@ -194,19 +213,32 @@ class Database:
             raise ValueError("A level with that name already exists") from None
 
     def delete_level(self, level_id):
+        self._require_custom(level_id)
         with self.conn:
             cur = self.conn.execute("DELETE FROM levels WHERE id = ?", (level_id,))
         if cur.rowcount == 0:
             raise ValueError(f"Level {level_id} not found")
 
-    def seed_levels(self, levels):
-        """Fill an empty database with the starter levels. Returns how many were added."""
-        count = self.conn.execute("SELECT COUNT(*) FROM levels").fetchone()[0]
-        if count > 0:
-            return 0
-        for data in levels:
-            self.save_level(data)
-        return len(levels)
+    def sync_official_levels(self, levels):
+        """Make the story levels match levels_seed.py. New levels are added,
+        changed ones are updated, and players' runs are kept."""
+        with self.conn:
+            for index, data in enumerate(levels):
+                self._check_level(data)
+                row = self.conn.execute(
+                    "SELECT id FROM levels WHERE name = ?", (data["name"],)).fetchone()
+                if row:
+                    level_id = row["id"]
+                    self.conn.execute(
+                        "UPDATE levels SET layout = ?, order_index = ?, official = 1 WHERE id = ?",
+                        (json.dumps(data["tiles"]), index, level_id))
+                    self.conn.execute("DELETE FROM traps WHERE level_id = ?", (level_id,))
+                else:
+                    cur = self.conn.execute(
+                        "INSERT INTO levels (name, layout, order_index, official) VALUES (?, ?, ?, 1)",
+                        (data["name"], json.dumps(data["tiles"]), index))
+                    level_id = cur.lastrowid
+                self._insert_traps(level_id, data.get("traps", []))
 
     # ---------------- runs & deaths ----------------
 
@@ -242,3 +274,17 @@ class Database:
                WHERE r.level_id = ? AND r.completed = 1""",
             (level_id,))
         return [dict(r) for r in rows]
+
+    def next_official_level_id(self, level_id):
+        row = self.conn.execute(
+            """SELECT id FROM levels
+               WHERE official = 1
+                 AND order_index > (SELECT order_index FROM levels WHERE id = ?)
+               ORDER BY order_index LIMIT 1""",
+            (level_id,)).fetchone()
+        return row["id"] if row else None
+
+    def completed_level_ids(self, user_id):
+        rows = self.conn.execute(
+            "SELECT DISTINCT level_id FROM runs WHERE user_id = ? AND completed = 1", (user_id,))
+        return {r["level_id"] for r in rows}

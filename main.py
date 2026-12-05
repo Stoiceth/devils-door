@@ -9,7 +9,7 @@ from ui.login import LoginScene
 
 def main():
     db = Database(config.DB_PATH)
-    db.seed_levels(LEVELS)
+    db.sync_official_levels(LEVELS)
 
     pygame.init()
     screen = pygame.display.set_mode((config.WIDTH, config.HEIGHT))

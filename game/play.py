@@ -18,6 +18,8 @@ class PlayScene(Scene):
         self.level_id = level_id
         self.level = Level(data)
         self.traps = TrapSystem(self.level, data["traps"])
+        self.next_id = manager.db.next_official_level_id(level_id) if data["official"] else None
+        self.is_story = data["official"]
         self.run_id = None
         self._start_run()
 
@@ -63,6 +65,8 @@ class PlayScene(Scene):
                 self.player.queue_jump()
             elif event.key == pygame.K_r and self.won:
                 self._start_run()
+            elif event.key == pygame.K_n and self.won and self.next_id:
+                self.manager.replace(PlayScene(self.manager, self.next_id))
         elif event.type == pygame.KEYUP and event.key in JUMP_KEYS:
             self.player.release_jump()
 
@@ -94,4 +98,10 @@ class PlayScene(Scene):
             cx, cy = config.WIDTH // 2, config.HEIGHT // 2
             draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 50))
             draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy))
-            draw_text(surface, "R retry   |   ESC levels", 28, config.WHITE, (cx, cy + 45))
+            if self.next_id:
+                hint = "R retry   |   N next level   |   ESC levels"
+            elif self.is_story:
+                hint = "You beat the final level!   R retry   |   ESC levels"
+            else:
+                hint = "R retry   |   ESC levels"
+            draw_text(surface, hint, 28, config.WHITE, (cx, cy + 45))

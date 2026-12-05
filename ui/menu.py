@@ -8,7 +8,7 @@ from ui.widgets import draw_text
 
 
 class MenuScene(Scene):
-    OPTIONS = ["Play", "Account", "Log out", "Quit"]
+    OPTIONS = ["Story Mode", "Custom Levels", "Account", "Log out", "Quit"]
 
     def __init__(self, manager):
         super().__init__(manager)
@@ -23,8 +23,10 @@ class MenuScene(Scene):
             self.selected = (self.selected + 1) % len(self.OPTIONS)
         elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
             choice = self.OPTIONS[self.selected]
-            if choice == "Play":
-                self.manager.push(LevelSelectScene(self.manager))
+            if choice == "Story Mode":
+                self.manager.push(LevelSelectScene(self.manager, official=True))
+            elif choice == "Custom Levels":
+                self.manager.push(LevelSelectScene(self.manager, official=False))
             elif choice == "Account":
                 self.manager.push(AccountScene(self.manager))
             elif choice == "Log out":
@@ -42,4 +44,4 @@ class MenuScene(Scene):
         for i, option in enumerate(self.OPTIONS):
             color = config.YELLOW if i == self.selected else config.WHITE
             label = f"> {option} <" if i == self.selected else option
-            draw_text(surface, label, 40, color, (cx, 270 + i * 55))
+            draw_text(surface, label, 40, color, (cx, 260 + i * 50))

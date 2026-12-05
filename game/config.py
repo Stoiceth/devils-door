@@ -16,6 +16,7 @@ DARK = (40, 20, 20)
 WHITE = (255, 255, 255)
 RED = (255, 90, 90)
 GREEN = (120, 230, 120)
+GREY = (130, 130, 130)
 
 # Player physics (pixels and seconds)
 PLAYER_W, PLAYER_H = 20, 26
