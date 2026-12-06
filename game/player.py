@@ -14,13 +14,21 @@ class Player:
         self.on_ground = False
         self.coyote = 0.0
         self.jump_buffer = 0.0
+        self.launched = False      # flying from a trampoline: releasing jump won't cut it short
 
     def queue_jump(self):
         self.jump_buffer = config.JUMP_BUFFER
 
     def release_jump(self):
-        if self.vy < 0:          # let go early = shorter jump
+        if self.vy < 0 and not self.launched:   # let go early = shorter jump
             self.vy *= 0.5
+
+    def launch(self, speed):
+        """Trampoline bounce."""
+        self.vy = -speed
+        self.on_ground = False
+        self.coyote = 0.0
+        self.launched = True
 
     def update(self, dt, level, keys, inverted=False):
         right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
@@ -37,6 +45,7 @@ class Player:
             self.vy = -config.JUMP_SPEED
             self.jump_buffer = 0.0
             self.coyote = 0.0
+            self.launched = False
 
         self._move_x(self.vx * dt, level)
         self._move_y(self.vy * dt, level)
@@ -53,6 +62,17 @@ class Player:
                 elif dx < 0:
                     self.rect.left = (c + 1) * T
                 self.vx = 0
+        for block in level.blockers:             # moving walls are solid too
+            if self.rect.colliderect(block):
+                if dx > 0:
+                    self.rect.right = block.left
+                elif dx < 0:
+                    self.rect.left = block.right
+                self.vx = 0
+
+    def _land(self):
+        self.on_ground = True
+        self.launched = False
 
     def _move_y(self, dy, level):
         self.rect.y += dy
@@ -61,9 +81,17 @@ class Player:
             if level.is_solid(c, r):
                 if dy > 0:               # landed
                     self.rect.bottom = r * T
-                    self.on_ground = True
+                    self._land()
                 elif dy < 0:             # hit ceiling
                     self.rect.top = (r + 1) * T
+                self.vy = 0
+        for block in level.blockers:
+            if self.rect.colliderect(block):
+                if dy > 0:
+                    self.rect.bottom = block.top
+                    self._land()
+                elif dy < 0:
+                    self.rect.top = block.bottom
                 self.vy = 0
 
     def draw(self, surface):

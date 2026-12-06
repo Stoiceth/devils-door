@@ -48,14 +48,35 @@ def circle_hits_rect(center, radius, rect):
 
 # ---------- traps ----------
 
+def trigger_center(data):
+    """The point a trap's trigger radius is measured from. The editor draws the same circle."""
+    x, y = data.get("x", 0), data.get("y", 0)
+    if data.get("type") == "pusher":
+        return ((x + data.get("w", 2) / 2) * T, (y + data.get("h", 3) / 2) * T)
+    return ((x + 0.5) * T, (y + 0.5) * T)
+
+
 class Trap:
-    """Base trap. trigger_x = column the player must pass. None = active from the start."""
+    """Base trap.
+    trigger_x: the column that ARMS the trap (None = active from the start).
+    radius: once armed, the trap fires only when the player is within this many tiles
+            (None = fires as soon as it is armed)."""
 
     def __init__(self, data):
         self.x = data.get("x", 0)
         self.y = data.get("y", 0)
+        self.radius = data.get("radius")
         self.trigger_x = data.get("trigger_x")
+        if self.trigger_x is None and self.radius is not None:
+            self.trigger_x = 0                     # radius only: armed from the start
+        self.trigger_point = trigger_center(data)
         self.active = self.trigger_x is None
+
+    def in_range(self, rect):
+        if self.radius is None:
+            return True
+        cx, cy = self.trigger_point
+        return (rect.centerx - cx) ** 2 + (rect.centery - cy) ** 2 <= (self.radius * T) ** 2
 
     def activate(self, level):
         self.active = True
@@ -263,6 +284,245 @@ class DoorRun(Trap):
         else:
             level.door_x = max(self.target_x, level.door_x - step)
 
+def draw_cannon(surface, c, r, direction):
+    body = pygame.Rect(c * T + 4, r * T + 6, T - 8, T - 12)
+    pygame.draw.rect(surface, config.DARK, body, border_radius=4)
+    cy = r * T + T // 2
+    if direction == "left":
+        barrel = pygame.Rect(c * T - 4, cy - 4, 12, 8)
+    elif direction == "right":
+        barrel = pygame.Rect(c * T + T - 8, cy - 4, 12, 8)
+    else:
+        barrel = pygame.Rect(c * T + T // 2 - 4, r * T + T - 8, 8, 12)
+    pygame.draw.rect(surface, config.DARK, barrel)
+
+
+def draw_crumble(surface, rect):
+    pygame.draw.rect(surface, (235, 160, 50), rect)
+    pygame.draw.line(surface, config.DARK, (rect.left + 6, rect.top + 4), (rect.centerx, rect.centery), 2)
+    pygame.draw.line(surface, config.DARK, (rect.centerx, rect.centery), (rect.right - 5, rect.bottom - 8), 2)
+
+
+class Shot:
+    """A bullet (flies straight) or a bomb (falls, then explodes on impact)."""
+    GRAVITY = 1400
+    MAX_FALL = 900
+    BLAST_TIME = 0.25
+
+    def __init__(self, x, y, vx, vy, bomb):
+        self.x, self.y = x, y
+        self.vx, self.vy = vx, vy
+        self.bomb = bomb
+        self.blast = 0.0          # > 0 while exploding
+        self.done = False
+
+    def update(self, dt, level):
+        if self.done:
+            return
+        if self.blast > 0:
+            self.blast -= dt
+            if self.blast <= 0:
+                self.done = True
+            return
+        if self.bomb:
+            self.vy = min(self.vy + self.GRAVITY * dt, self.MAX_FALL)
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        hit = level.is_solid(int(self.x // T), int(self.y // T))
+        out = not (0 <= self.x <= config.WIDTH and self.y <= config.HEIGHT)
+        if hit and self.bomb:
+            self.blast = self.BLAST_TIME
+        elif hit or out:
+            self.done = True
+
+    def radius(self):
+        if self.blast > 0:
+            return T * 1.3            # explosion
+        return T * 0.3 if self.bomb else T * 0.18
+
+    def kills(self, rect):
+        return not self.done and circle_hits_rect((self.x, self.y), self.radius(), rect)
+
+    def draw(self, surface):
+        if self.done:
+            return
+        center = (int(self.x), int(self.y))
+        if self.blast > 0:
+            pygame.draw.circle(surface, (255, 140, 0), center, int(self.radius()))
+            pygame.draw.circle(surface, config.YELLOW, center, int(self.radius() * 0.6))
+        else:
+            pygame.draw.circle(surface, config.DARK, center, int(self.radius()))
+
+
+class Cannon(Trap):
+    """Fires every `interval` seconds. dir: 'left', 'right', or 'down' (drops bombs).
+    One cannon's shots expire in the order they were fired (FIFO), so they live in
+    a Queue and dead shots are removed from the front in O(1)."""
+    BULLET_SPEED = 260
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.dir = data.get("dir", "left")
+        self.interval = data.get("interval", 1.6)
+        self.timer = self.interval * 0.5          # first shot comes quickly
+        self.shots = Queue()
+
+    def _new_shot(self):
+        cx = self.x * T + T / 2
+        cy = self.y * T + T / 2
+        if self.dir == "left":
+            return Shot(cx - T / 2, cy, -self.BULLET_SPEED, 0, bomb=False)
+        if self.dir == "right":
+            return Shot(cx + T / 2, cy, self.BULLET_SPEED, 0, bomb=False)
+        return Shot(cx, cy + T / 2, 0, 60, bomb=True)
+
+    def update(self, dt, level, player_rect):
+        if self.active:
+            self.timer -= dt
+            if self.timer <= 0:
+                self.timer += self.interval
+                self.shots.enqueue(self._new_shot())
+        for shot in self.shots:
+            shot.update(dt, level)
+        while not self.shots.is_empty() and self.shots.peek().done:
+            self.shots.dequeue()
+
+    def kills(self, rect):
+        return any(shot.kills(rect) for shot in self.shots)
+
+    def draw(self, surface):
+        for shot in self.shots:
+            shot.draw(surface)
+        draw_cannon(surface, self.x, self.y, self.dir)
+
+
+class Crumble(Trap):
+    """Floor tile that shakes, then vanishes DELAY seconds after the player stands on it.
+    A row of them shrinks under your feet as you run."""
+    DELAY = 0.4
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.timer = None         # starts counting once touched
+        self.gone = False
+
+    def rect(self):
+        return pygame.FRect(self.x * T, self.y * T, T, T)
+
+    def update(self, dt, level, player_rect):
+        if self.gone:
+            return
+        if self.timer is None:
+            feet = pygame.FRect(player_rect.left, player_rect.bottom, player_rect.width, 2)
+            if feet.colliderect(self.rect()):
+                self.timer = self.DELAY
+        else:
+            self.timer -= dt
+            if self.timer <= 0:
+                self.gone = True
+                level.solid.discard((self.x, self.y))
+
+    def draw(self, surface):
+        if self.gone:
+            return
+        cell = self.rect()
+        pygame.draw.rect(surface, config.BG, cell)           # hide the plain tile underneath
+        if self.timer is not None:
+            cell = cell.move(2 if int(self.timer * 40) % 2 else -2, 0)   # shake
+        draw_crumble(surface, cell)
+
+def draw_trampoline(surface, c, r, squash):
+    base = (r + 1) * T
+    top = base - T * 0.55 + squash * 40          # pad dips when it fires
+    cx = c * T + T / 2
+    pygame.draw.rect(surface, config.DARK, (cx - 3, top, 6, base - top))
+    pygame.draw.rect(surface, (60, 160, 230), (c * T + 3, top - 4, T - 6, 7), border_radius=2)
+
+
+class Pusher(Trap):
+    """Solid block that slides in and shoves the player. dir: left / right / up / down.
+    hidden=True: it doesn't exist until triggered, then appears and slides (spawns in).
+    Stops after `dist` tiles or when it reaches new ground.
+    Squeezing the player into ground or off the screen edge = crushed."""
+    STEPS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.block = pygame.FRect(self.x * T, self.y * T, data.get("w", 2) * T, data.get("h", 3) * T)
+        self.dir = data.get("dir", "right")
+        self.dist = data.get("dist", 8) * T
+        self.speed = data.get("speed", 260)
+        self.hidden = data.get("hidden", True)
+        self.moved = 0.0
+        self.crushed = False
+        self.registered = False
+
+    def _solid_cells(self, level, rect):
+        return {cell for cell in level.cells_touching(rect) if level.is_solid(*cell)}
+
+    def update(self, dt, level, player_rect):
+        if not self.registered and (self.active or not self.hidden):
+            level.blockers.append(self.block)    # the player now collides with it
+            self.registered = True
+        if not self.active or self.moved >= self.dist:
+            return
+
+        dx, dy = self.STEPS[self.dir]
+        step = min(self.speed * dt, self.dist - self.moved)
+        nxt = self.block.move(dx * step, dy * step)
+        # only ground it is moving INTO stops it (a crusher may start inside a ceiling)
+        if self._solid_cells(level, nxt) - self._solid_cells(level, self.block):
+            self.moved = self.dist
+            return
+        self.block.x, self.block.y = nxt.x, nxt.y      # move in place: level.blockers holds this rect
+        self.moved += step
+
+        if player_rect.colliderect(self.block):
+            if dx > 0:
+                player_rect.left = self.block.right
+            elif dx < 0:
+                player_rect.right = self.block.left
+            elif dy > 0:
+                player_rect.top = self.block.bottom
+            else:
+                player_rect.bottom = self.block.top
+            squeezed = bool(self._solid_cells(level, player_rect))
+            off_screen = player_rect.left < 0 or player_rect.right > config.WIDTH
+            if squeezed or off_screen:
+                self.crushed = True
+
+    def kills(self, rect):
+        return self.crushed
+
+    def draw(self, surface):
+        if self.registered:
+            pygame.draw.rect(surface, config.YELLOW, self.block)   # looks exactly like ground
+
+
+class Trampoline(Trap):
+    """Spring on the floor. Touching it launches the player ~9 tiles up."""
+    BOUNCE = 1050
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.squash = 0.0
+
+    def pad(self):
+        return pygame.FRect(self.x * T + 3, self.y * T + T * 0.6, T - 6, T * 0.4)
+
+    def try_launch(self, player):
+        feet = pygame.FRect(player.rect.left, player.rect.bottom - 4, player.rect.width, 6)
+        if player.vy >= 0 and feet.colliderect(self.pad()):
+            player.launch(self.BOUNCE)
+            self.squash = 0.15
+            return True
+        return False
+
+    def update(self, dt, level, player_rect):
+        self.squash = max(0.0, self.squash - dt)
+
+    def draw(self, surface):
+        draw_trampoline(surface, self.x, self.y, self.squash)
 
 TRAP_TYPES = {
     "spike": Spike,
@@ -270,6 +530,10 @@ TRAP_TYPES = {
     "saw": Saw,
     "invert": InvertControls,
     "devil": Devil,
+    "cannon": Cannon,
+    "crumble": Crumble,
+    "pusher": Pusher,
+    "trampoline": Trampoline,
     "floor_collapse": FloorCollapse,
     "door_run": DoorRun,
 }
@@ -291,16 +555,32 @@ class TrapSystem:
     def reset(self):
         """Fresh traps and an untouched level. Called on every death."""
         self.level.reset()
+        self.level.blockers = []        # forget every moving wall from the last life
         self.traps = [make_trap(d) for d in self.trap_data]
         waiting = [t for t in self.traps if not t.active]
         self.pending = Queue(merge_sort(waiting, key=lambda t: t.trigger_x))
+        self.armed = []                 # reached their column, waiting for the player to come close
 
     def update(self, dt, player_rect):
-        # Only the front of the queue can be next, so this is O(1) per frame
+        # 1. Queue (sorted by column): only the front can be next, so this is O(1) per frame
         while not self.pending.is_empty() and player_rect.centerx >= self.pending.peek().trigger_x * T:
-            self.pending.dequeue().activate(self.level)
+            self.armed.append(self.pending.dequeue())
+        # 2. Armed traps fire once the player is inside their radius
+        if self.armed:
+            still_waiting = []
+            for trap in self.armed:
+                if trap.in_range(player_rect):
+                    trap.activate(self.level)
+                else:
+                    still_waiting.append(trap)
+            self.armed = still_waiting
         for trap in self.traps:
             trap.update(dt, self.level, player_rect)
+
+    def bounce(self, player):
+        for trap in self.traps:
+            if isinstance(trap, Trampoline) and trap.try_launch(player):
+                return
 
     @property
     def inverted(self):

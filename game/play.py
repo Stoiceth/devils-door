@@ -1,6 +1,7 @@
 import pygame
 
 from game import config
+from game.effects import DeathBurst
 from game.level import Level
 from game.player import Player
 from game.scene import Scene
@@ -9,6 +10,8 @@ from ui.pause import PauseScene
 from ui.widgets import Button, button_row, draw_text
 
 JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
+CONTINUE_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_n)
+WIN_LOCK = 0.4      # seconds before the win screen accepts input (stops accidental skips)
 
 
 class PlayScene(Scene):
@@ -21,11 +24,12 @@ class PlayScene(Scene):
         self.is_story = data["official"]
         self.next_id = manager.db.next_official_level_id(level_id) if self.is_story else None
 
-        labels = ["Retry"] + (["Next level"] if self.next_id else []) + ["Levels"]
+        labels = (["Continue"] if self.next_id else []) + ["Retry", "Levels"]
         self.win_buttons = button_row(labels, config.HEIGHT // 2 + 85, width=170)
         self.pause_button = Button("Pause", (config.WIDTH - 55, 24), size=(90, 32), font_size=22)
         self.shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
         self.shade.fill((0, 0, 0, 140))
+        self.flash = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
 
         self.run_id = None
         self._start_run()
@@ -36,6 +40,8 @@ class PlayScene(Scene):
         self.deaths = 0
         self.elapsed = 0.0
         self.won = False
+        self.win_time = 0.0
+        self.burst = None
         self.run_id = self.manager.db.start_run(self.manager.user["id"], self.level_id)
         self.respawn()
 
@@ -53,7 +59,7 @@ class PlayScene(Scene):
         y = min(self.player.rect.centery, config.HEIGHT - 1)   # falls are drawn on the bottom row
         self.manager.db.record_death(self.run_id, x, y, cause)
         self.deaths += 1
-        self.respawn()
+        self.burst = DeathBurst(x, min(y, config.HEIGHT - 10))  # respawn when the effect ends
 
     def respawn(self):
         self.traps.reset()
@@ -62,10 +68,10 @@ class PlayScene(Scene):
     # ---------- actions ----------
 
     def _win_action(self, action):
-        if action == "Retry":
+        if action == "Continue" and self.next_id:
+            self.manager.replace(PlayScene(self.manager, self.next_id))   # load the next level
+        elif action == "Retry":
             self._start_run()
-        elif action == "Next level" and self.next_id:
-            self.manager.replace(PlayScene(self.manager, self.next_id))
         elif action == "Levels":
             self.manager.pop()
 
@@ -75,20 +81,24 @@ class PlayScene(Scene):
         key = event.key if event.type == pygame.KEYDOWN else None
 
         if self.won:
+            if self.win_time < WIN_LOCK:
+                return
             for label, button in self.win_buttons.items():
                 if button.handle_event(event):
                     self._win_action(label)
                     return
-            if key == pygame.K_r:
+            if key in CONTINUE_KEYS:
+                self._win_action("Continue" if self.next_id else "Levels")
+            elif key == pygame.K_r:
                 self._win_action("Retry")
-            elif key == pygame.K_n:
-                self._win_action("Next level")
             elif key == pygame.K_ESCAPE:
                 self._win_action("Levels")
             return
 
         if self.pause_button.handle_event(event) or key == pygame.K_ESCAPE:
             self.manager.push(PauseScene(self.manager, self))
+        elif self.burst:
+            return                                  # no control while dying
         elif key in JUMP_KEYS:
             self.player.queue_jump()
         elif event.type == pygame.KEYUP and event.key in JUMP_KEYS:
@@ -96,10 +106,19 @@ class PlayScene(Scene):
 
     def update(self, dt):
         if self.won:
+            self.win_time += dt
             return
         self.elapsed += dt
+        if self.burst:
+            self.burst.update(dt)
+            if self.burst.done:
+                self.burst = None
+                self.respawn()
+            return
+
         self.traps.update(dt, self.player.rect)
         self.player.update(dt, self.level, pygame.key.get_pressed(), inverted=self.traps.inverted)
+        self.traps.bounce(self.player)
 
         if self.player.rect.top > config.HEIGHT:
             self._die("fall")
@@ -114,11 +133,19 @@ class PlayScene(Scene):
     def draw(self, surface):
         self.level.draw(surface)
         self.traps.draw(surface)
-        self.player.draw(surface)
+        if self.burst:
+            self.burst.draw(surface)
+            alpha = int(110 * self.burst.flash())
+            if alpha:
+                self.flash.fill((200, 0, 0, alpha))
+                surface.blit(self.flash, (0, 0))
+        else:
+            self.player.draw(surface)
+
         draw_text(surface, f"Deaths: {self.deaths}", 28, config.DARK, (80, 24))
         draw_text(surface, self.level.name, 28, config.DARK, (config.WIDTH // 2, 24))
         draw_text(surface, f"{self.elapsed:.2f}s", 28, config.DARK, (config.WIDTH - 170, 24))
-        if self.traps.inverted and not self.won:
+        if self.traps.inverted and not self.won and not self.burst:
             draw_text(surface, "CONTROLS INVERTED!", 26, config.PURPLE, (config.WIDTH // 2, 54))
 
         if not self.won:
@@ -131,5 +158,5 @@ class PlayScene(Scene):
         draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy - 10))
         if self.is_story and not self.next_id:
             draw_text(surface, "You beat the final level!", 30, config.YELLOW, (cx, cy + 30))
-        for button in self.win_buttons.values():
-            button.draw(surface)
+        for label, button in self.win_buttons.items():
+            button.draw(surface, highlight=True if label == "Continue" else None)

@@ -31,6 +31,7 @@ class Level:
         if self.spawn is None or self.door is None:
             raise ValueError(f"Level '{self.name}' needs one S and one D")
         self.reset()
+        self.blockers = []                  # moving walls add their rects here
 
     def reset(self):
         self.solid = set(self.base_solid)   # working copy: traps can remove tiles

@@ -1,6 +1,7 @@
 from dsa.bfs import bfs
 
 MAX_JUMP_UP = 3        # physics allows ~3.5 tiles
+SPRING_JUMP_UP = 8     # a trampoline launches ~9 tiles
 MAX_JUMP_ACROSS = 4
 MAX_DROP = 6
 
@@ -8,12 +9,13 @@ MAX_DROP = 6
 class Reachability:
     """Turns a level into a graph.
     Node = a cell the player can stand in. Edge = one walk, fall or jump.
-    Worst case assumed: every trap fires."""
+    Worst case assumed: every trap fires. Timing hazards (saws, cannons,
+    moving walls, the devil) are ignored: BFS checks the shape, not timing."""
 
     def __init__(self, data):
         tiles = data["tiles"]
         self.rows, self.cols = len(tiles), len(tiles[0])
-        self.solid, self.deadly = set(), set()
+        self.solid, self.deadly, self.springs = set(), set(), set()
         self.start = self.goal = None
         for r, row in enumerate(tiles):
             for c, ch in enumerate(row):
@@ -28,6 +30,8 @@ class Reachability:
             kind = trap["type"]
             if kind == "spike":
                 self.deadly.add((trap["x"], trap["y"]))
+            elif kind == "trampoline":
+                self.springs.add((trap["x"], trap["y"]))
             elif kind == "floor_collapse":
                 for i in range(trap.get("width", 1)):
                     for j in range(trap.get("height", 1)):
@@ -59,8 +63,9 @@ class Reachability:
             if spot:
                 result.append(spot)
 
+        max_up = SPRING_JUMP_UP if node in self.springs else MAX_JUMP_UP
         headroom = 0                             # can't jump through a ceiling
-        while headroom < MAX_JUMP_UP and self.free(c, r - headroom - 1):
+        while headroom < max_up and self.free(c, r - headroom - 1):
             headroom += 1
 
         for dy in range(-MAX_DROP, headroom + 1):          # dy > 0 = higher

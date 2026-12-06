@@ -46,3 +46,9 @@ class Queue:
 
     def __len__(self):
         return self._size
+
+    def __iter__(self):
+        node = self._head
+        while node is not None:
+            yield node.value
+            node = node.next
