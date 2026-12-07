@@ -111,7 +111,19 @@ def blank_grid():
     grid[ROWS - 3][2] = "S"
     grid[ROWS - 3][COLS - 3] = "D"
     return grid
+def moved_copy(trap, key, c, r):
+    """A copy of the trap relocated to cell (c, r). The trigger column keeps its distance."""
+    t = dict(trap)
+    if t.get("trigger_x") is not None:
+        t["trigger_x"] = max(0, min(COLS - 1, t["trigger_x"] + (c - key[0])))
+    t["x"], t["y"] = c, r
+    if t["type"] == "pusher":
+        t["ax"], t["ay"] = c, r
+        layout_pusher(t)
+    return t
 
+
+SOLID_TRAPS = ("floor_collapse", "crumble")      # these are ground tiles, so they carry their tile with them
 
 class EditorScene(Scene):
     def __init__(self, manager, level_id=None):
@@ -136,6 +148,9 @@ class EditorScene(Scene):
         self.message = ""
         self.message_color = config.WHITE
         self.selected = None      # cell key of the trap being customized
+        self.selected = None      # cell key of the trap being customized
+        self.carry = None         # the block currently picked up by a double-click
+        self._last_click = (0, None)
         self.panel_fields = []
         self.panel_buttons = []
         self.close_button = Button("X", (config.WIDTH - 22, TOOLBAR_H + 22), size=(30, 26), font_size=22)
@@ -271,11 +286,79 @@ class EditorScene(Scene):
         erasing = self.paint_button == 3
         if not erasing and self.tool == "Select":
             if first_click:
-                self._select(self._trap_at(c, r))
+                self._select_or_grab(c, r)
             return
         if not first_click and not erasing and self.tool in PUSHERS:
             return                                # big blocks: one per click, not one per dragged cell
         self._apply(c, r, erase=erasing)
+
+    # ---------- move a block (double-click) ----------
+
+    def _select_or_grab(self, c, r):
+        key = self._trap_at(c, r)
+        tile = (c, r) if key is None and self.grid[r][c] in ("S", "D") else None
+        target = key or tile
+        now = pygame.time.get_ticks()
+        last_time, last_target = self._last_click
+        self._last_click = (now, target)
+        if target is not None and target == last_target and now - last_time < 400:
+            self._last_click = (0, None)
+            self._grab(key, tile)
+        else:
+            self._select(key)
+
+    def _grab(self, key, tile):
+        self._select(None)
+        if key is not None:
+            trap = self.cell_traps.pop(key)
+            if trap["type"] in SOLID_TRAPS:
+                self.grid[key[1]][key[0]] = "."
+            self.carry = {"trap": trap, "key": key}
+        else:
+            c, r = tile
+            self.carry = {"ch": self.grid[r][c], "key": tile}
+            self.grid[r][c] = "."
+        self.paint_button = None
+        self.path = None
+
+    def _say(self, text, color):
+        self.message, self.message_color = text, color
+
+    def _carry_cancel(self):
+        key = self.carry["key"]
+        if "trap" in self.carry:
+            self.cell_traps[key] = self.carry["trap"]
+            if self.carry["trap"]["type"] in SOLID_TRAPS:
+                self.grid[key[1]][key[0]] = "#"
+        else:
+            self.grid[key[1]][key[0]] = self.carry["ch"]
+        self.carry = None
+
+    def _carry_drop(self, c, r):
+        if not (0 <= c < COLS and TOOLBAR_H // T <= r < ROWS):
+            return
+        if self._trap_at(c, r) is not None or self.grid[r][c] in ("S", "D"):
+            self._say("Something is already there", config.RED)
+            return
+        if "trap" in self.carry:
+            trap = self.carry["trap"]
+            kind = trap["type"]
+            if kind in SOLID_TRAPS:
+                self.grid[r][c] = "#"
+            elif kind != "pusher" and self.grid[r][c] != ".":
+                self._say("That obstacle can't go inside ground", config.RED)
+                return
+            self.cell_traps[(c, r)] = moved_copy(trap, self.carry["key"], c, r)
+            self.carry = None
+            self._select((c, r))
+        else:
+            if self.grid[r][c] != ".":
+                self._say("Spawn and Door need an empty cell", config.RED)
+                return
+            self.grid[r][c] = self.carry["ch"]
+            self.carry = None
+        self.message = ""
+        self.path = None
 
     # ---------- settings panel ----------
 
@@ -388,6 +471,13 @@ class EditorScene(Scene):
             else:
                 self.name_input.handle_event(event)
             return
+
+        if self.carry:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and event.pos[1] >= TOOLBAR_H:
+                self._carry_drop(event.pos[0] // T, event.pos[1] // T)
+            elif (event.type == pygame.MOUSEBUTTONDOWN and event.button == 3) or key == pygame.K_ESCAPE:
+                self._carry_cancel()
+            return                              # everything else is ignored while carrying
 
         if self.menu_open:
             if key == pygame.K_ESCAPE:
@@ -531,6 +621,23 @@ class EditorScene(Scene):
             for p in points:
                 pygame.draw.circle(surface, config.WHITE, p, 4)
 
+        if self.carry:
+            mx, my = pygame.mouse.get_pos()
+            c = max(0, min(COLS - 1, mx // T))
+            r = max(TOOLBAR_H // T, min(ROWS - 1, my // T))
+            if "trap" in self.carry:
+                ghost = moved_copy(self.carry["trap"], self.carry["key"], c, r)
+                self._draw_cell_trap(surface, c, r, ghost)
+                if ghost["type"] == "pusher":
+                    box = pygame.Rect(ghost["x"] * T, ghost["y"] * T,
+                                      get_setting(ghost, "w") * T, get_setting(ghost, "h") * T)
+                else:
+                    box = pygame.Rect(c * T, r * T, T, T)
+            else:
+                box = pygame.Rect(c * T, r * T, T, T)
+                draw_text(surface, self.carry["ch"], 24, config.WHITE, box.center)
+            pygame.draw.rect(surface, config.YELLOW, box, width=3)
+
         # toolbar
         pygame.draw.rect(surface, config.DARK, (0, 0, config.WIDTH, TOOLBAR_H))
         for label, button in self.toolbar.items():
@@ -542,7 +649,9 @@ class EditorScene(Scene):
                 button.draw(surface)
 
         cx = config.WIDTH // 2
-        if self.message:
+        if self.carry:
+            draw_text(surface, "Click to drop  -  right-click or Esc to cancel", 20, config.YELLOW, (cx, 48))
+        elif self.message:
             draw_text(surface, self.message, 20, self.message_color, (cx, 48))
         else:
             devil = "  -  Devil ON" if self._has_devil() else ""
