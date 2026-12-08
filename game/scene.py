@@ -1,6 +1,9 @@
 import pygame
 from dsa.stack import Stack
 from game import config
+from game.player import Player
+from game.demon_sprites import DemonSpriteSystem
+from game.effects import DeathBurst
 
 
 class Scene:
@@ -36,7 +39,7 @@ class LoadingScene(Scene):
         self.task_done = False
         self.elapsed = 0
         # 2s chase + 1s caught + 0.5s zoom = 3.5s total
-        self.min_time = 3.5 if style == "startup" else 1.0
+        self.min_time = 3.0 if style == "startup" else 1.0  # 2.0s chase + 0.5s caught + 0.5s zoom
         try:
             self.font_title = pygame.font.SysFont("Arial", 64, bold=True)
             self.font_loading = pygame.font.SysFont("Arial", 32, bold=True)
@@ -48,10 +51,17 @@ class LoadingScene(Scene):
         self.cx = config.WIDTH // 2
         self.cy = config.HEIGHT // 2
 
-        self.player_rect = pygame.FRect(self.cx - 200, 450, 30, 30)
-        self.demon_rect = pygame.FRect(self.cx - 300, 440, 40, 40)
+        self.player_rect = pygame.FRect(self.cx - 200, 400, 30, 30)
+        self.demon_rect = pygame.FRect(self.cx - 260, 390, 40, 40)
         self.phase = "chase" # "chase", "caught", "zoom"
         self.zoom_scale = 1.0
+
+        # Load sprites for loading screen player
+        self.player_sprites = Player.load_sprites()
+        self.demon_sprites = DemonSpriteSystem.load()
+        self.anim_frame = 0.0
+        self.demon_anim_frame = 0.0
+        self.death_burst = None
 
     def update(self, dt):
         self.elapsed += dt
@@ -65,18 +75,31 @@ class LoadingScene(Scene):
             self.dots = "." * ((len(self.dots) + 1) % 4)
 
         if self.style == "startup":
+            frames = self.player_sprites["walk"]
+            if frames:
+                self.anim_frame = (self.anim_frame + 8.0 * dt) % len(frames)
+
+            demon_frames = self.demon_sprites.get("chase", [])
+            if demon_frames:
+                self.demon_anim_frame = (self.demon_anim_frame + 8.0 * dt) % len(demon_frames)
+
             if self.elapsed < 2.0:
                 self.phase = "chase"
                 self.player_rect.x += 150 * dt
                 self.demon_rect.x += 155 * dt
-            elif self.elapsed < 3.0:
+            elif self.elapsed < 2.5:
                 self.phase = "caught"
+                # Demon catches player - demon moves to center of player
                 self.demon_rect.center = self.player_rect.center
-            else:
+                if self.death_burst is None:
+                    self.death_burst = DeathBurst(self.player_rect.centerx, self.player_rect.centery)
+            elif self.elapsed < 3.0:
                 self.phase = "zoom"
-                # Zoom-in: 3.0s to 3.5s (0.5s)
-                zoom_progress = min(1.0, (self.elapsed - 3.0) / 0.5)
+                zoom_progress = min(1.0, (self.elapsed - 2.5) / 0.5)
                 self.zoom_scale = 1.0 + zoom_progress * 40.0
+
+            if self.death_burst is not None and not self.death_burst.done:
+                self.death_burst.update(dt)
 
         if self.task_done and self.elapsed >= self.min_time:
             self.manager.replace(self.next_scene_factory(self.manager))
@@ -84,21 +107,78 @@ class LoadingScene(Scene):
     def draw(self, surface):
         if self.style == "startup":
             surface.fill(config.BG)
-            if self.phase == "chase" or self.phase == "caught":
-                draw_text_centered(surface, "DEVIL'S DOOR", self.font_title, config.WHITE, (self.cx, 150))
-                pygame.draw.rect(surface, config.YELLOW, self.player_rect)
-                pygame.draw.rect(surface, config.DARK, self.demon_rect)
-                if self.phase == "caught":
-                    draw_text_centered(surface, "CAUGHT!", self.font_loading, config.RED, (self.cx, 250))
-                # Progress Bar
-                pygame.draw.rect(surface, config.DARK, (self.cx - 280, 480, 560, 20))
-                pygame.draw.rect(surface, config.YELLOW, (self.cx - 280, 480, min(560, (self.elapsed / 2.0) * 560), 20))
-            else: # Zoom phase
-                z_w = int(60 * self.zoom_scale)
-                z_h = int(60 * self.zoom_scale)
-                zoom_rect = pygame.Rect(0, 0, z_w, z_h)
-                zoom_rect.center = (self.cx, self.cy)
-                pygame.draw.rect(surface, config.DARK, zoom_rect)
+            draw_text_centered(surface, "DEVIL'S DOOR", self.font_title, config.WHITE, (self.cx, 140))
+
+            if self.phase == "chase":
+                # Chase: player flees left to right, demon chases behind
+                player_frames = self.player_sprites.get("walk", [])
+                if player_frames:
+                    frame = player_frames[int(self.anim_frame) % len(player_frames)]
+                    target_h = int(config.PLAYER_H * 1.6)
+                    aspect = frame.get_width() / frame.get_height()
+                    target_w = int(target_h * aspect)
+                    scaled = pygame.transform.scale(frame, (target_w, target_h))
+                    draw_rect = scaled.get_rect(midbottom=self.player_rect.midbottom)
+                    surface.blit(scaled, draw_rect)
+
+                demon_frames = self.demon_sprites.get("chase", [])
+                if demon_frames:
+                    frame = demon_frames[int(self.demon_anim_frame) % len(demon_frames)]
+                    target_h = int(config.TILE * 1.4)
+                    aspect = frame.get_width() / frame.get_height()
+                    target_w = int(target_h * aspect)
+                    scaled = pygame.transform.scale(frame, (target_w, target_h))
+                    red_tint = scaled.copy()
+                    red_tint.fill((255, 80, 80), special_flags=pygame.BLEND_MULT)
+                    # Demon moves right, so it faces right (no flip)
+                    draw_rect = red_tint.get_rect(midbottom=self.demon_rect.midbottom)
+                    surface.blit(red_tint, draw_rect)
+
+            elif self.phase == "caught":
+                # Demon catches player: demon stands over player at center
+                # Player is dead; DeathBurst shatters them instead of drawing the sprite
+
+                demon_frames = self.demon_sprites.get("attack", [])
+                if demon_frames:
+                    frame = demon_frames[int(self.demon_anim_frame) % len(demon_frames)]
+                    target_h = int(config.TILE * 1.6)
+                    aspect = frame.get_width() / frame.get_height()
+                    target_w = int(target_h * aspect)
+                    scaled = pygame.transform.scale(frame, (target_w, target_h))
+                    red_tint = scaled.copy()
+                    red_tint.fill((255, 80, 80), special_flags=pygame.BLEND_MULT)
+                    # Demon faces player (looks left since player is in front of it)
+                    draw_rect = red_tint.get_rect(midbottom=self.demon_rect.midbottom)
+                    surface.blit(red_tint, draw_rect)
+
+                if self.death_burst is not None:
+                    self.death_burst.draw(surface)
+
+            # Progress bar below characters
+            bar_w = 400
+            bar_h = 10
+            bar_y = 470
+            pygame.draw.rect(surface, config.DARK, (self.cx - bar_w//2, bar_y, bar_w, bar_h))
+            fill_w = min(bar_w, (self.elapsed / self.min_time) * bar_w)
+            pygame.draw.rect(surface, config.YELLOW, (self.cx - bar_w//2, bar_y, fill_w, bar_h))
+
+            if self.phase == "zoom":
+                # Zoom: demon mouth opens and eats the entire screen as transition
+                mouth_scale = min(1.0, (self.elapsed - 2.5) / 0.5)
+                if mouth_scale > 0:
+                    mouth_rect = pygame.Rect(0, 0, config.HEIGHT * mouth_scale * 2, config.HEIGHT * mouth_scale * 2)
+                    mouth_rect.center = (self.cx, self.cy)
+                    surface.fill((255, 0, 0), mouth_rect)
+                    # Draw fangs on top - sharp, aggressive teeth filling the screen
+                    fang_size = int(80 * mouth_scale)
+                    if fang_size > 0:
+                        left_fang = pygame.Rect(0, 0, fang_size * 2, fang_size * 2)
+                        left_fang.center = (self.cx - mouth_rect.width * 0.4, self.cy)
+                        right_fang = pygame.Rect(0, 0, fang_size * 2, fang_size * 2)
+                        right_fang.center = (self.cx + mouth_rect.width * 0.4, self.cy)
+                        pygame.draw.rect(surface, (255, 255, 255), left_fang)
+                        pygame.draw.rect(surface, (255, 255, 255), right_fang)
+
         else: # in-game
             surface.fill(config.DARK)
             draw_text_centered(surface, f"LOADING{self.dots}", self.font_loading, config.WHITE, (self.cx, 250))
