@@ -3,7 +3,7 @@ import pygame
 from game import config
 from game.play import PlayScene
 from game.progress import unlocked_flags
-from game.scene import Scene
+from game.scene import Scene, LoadingScene
 from ui.editor import EditorScene
 from ui.level_stats import LevelStatsScene
 from ui.widgets import button_row, draw_text
@@ -80,7 +80,10 @@ class LevelSelectScene(Scene):
             return
         if action == "Play":
             if self.unlocked[self.selected]:
-                self._open(lambda: PlayScene(self.manager, self._selected_id()))
+                # Wrap the PlayScene in a LoadingScene
+                level_id = self._selected_id()
+                play_factory = lambda m: PlayScene(m, level_id)
+                self.manager.push(LoadingScene(self.manager, lambda: None, play_factory, style="ingame"))
             else:
                 self.message, self.message_color = "Locked: beat the previous level first", config.RED
         elif action == "Stats":

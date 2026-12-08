@@ -69,6 +69,13 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(len(levels), 1)
         self.assertEqual(self.db.get_level(levels[0]["id"])["traps"], [])
 
+    def test_sync_removes_orphaned_story_levels(self):
+        self.db.sync_official_levels([LEVEL, {**LEVEL, "name": "L2"}])
+        self.assertEqual(len(self.db.list_levels(official=True)), 2)
+        self.db.sync_official_levels([LEVEL])
+        self.assertEqual(len(self.db.list_levels(official=True)), 1)
+        self.assertEqual(self.db.list_levels(official=True)[0]["name"], "T")
+
 
 if __name__ == "__main__":
     unittest.main()

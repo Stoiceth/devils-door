@@ -206,6 +206,17 @@ class Database:
         """Make the story levels match levels_seed.py. New levels are added,
         changed ones are updated, and players' runs are kept."""
         with self.conn:
+            # Remove official levels no longer in seed
+            names = [data["name"] for data in levels]
+            if not names:
+                self.conn.execute("DELETE FROM levels WHERE official = 1")
+            else:
+                placeholders = ",".join("?" * len(names))
+                self.conn.execute(
+                    f"DELETE FROM levels WHERE official = 1 AND name NOT IN ({placeholders})",
+                    names
+                )
+
             for index, data in enumerate(levels):
                 self._check_level(data)
                 row = self.conn.execute(

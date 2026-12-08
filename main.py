@@ -3,13 +3,12 @@ import pygame
 from db.database import Database
 from game import config
 from game.levels_seed import LEVELS
-from game.scene import SceneManager
+from game.scene import SceneManager, LoadingScene
 from ui.profiles import ProfileScene
 
 
 def main():
     db = Database(config.DB_PATH)
-    db.sync_official_levels(LEVELS)
 
     pygame.init()
     screen = pygame.display.set_mode(
@@ -18,7 +17,11 @@ def main():
     clock = pygame.time.Clock()
 
     manager = SceneManager(db)
-    manager.push(ProfileScene(manager))
+
+    # Start with a loading screen that syncs the database
+    sync_task = lambda: db.sync_official_levels(LEVELS)
+    profile_factory = lambda m: ProfileScene(m)
+    manager.push(LoadingScene(manager, sync_task, profile_factory, style="startup"))
 
     try:
         while not manager.is_empty():

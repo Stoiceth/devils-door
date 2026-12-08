@@ -15,6 +15,7 @@ class Player:
         self.coyote = 0.0
         self.jump_buffer = 0.0
         self.launched = False      # flying from a trampoline: releasing jump won't cut it short
+        self.spawn_timer = 0.5  # Spawn animation timer
 
     def queue_jump(self):
         self.jump_buffer = config.JUMP_BUFFER
@@ -31,6 +32,10 @@ class Player:
         self.launched = True
 
     def update(self, dt, level, keys, inverted=False):
+        if self.spawn_timer > 0:
+            self.spawn_timer -= dt
+            return
+
         right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
         left = keys[pygame.K_LEFT] or keys[pygame.K_a]
         if inverted:
@@ -95,4 +100,15 @@ class Player:
                 self.vy = 0
 
     def draw(self, surface):
-        pygame.draw.rect(surface, config.DARK, self.rect)
+        if self.spawn_timer > 0:
+            scale = 1 - (self.spawn_timer * 2)
+            w = config.PLAYER_W * scale
+            h = config.PLAYER_H * scale
+            scaled_rect = pygame.FRect(
+                self.rect.centerx - w / 2,
+                self.rect.centery - h / 2,
+                w, h
+            )
+            pygame.draw.rect(surface, config.DARK, scaled_rect)
+        else:
+            pygame.draw.rect(surface, config.DARK, self.rect)
