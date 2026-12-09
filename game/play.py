@@ -5,6 +5,7 @@ import pygame
 ROOT = Path(__file__).resolve().parent.parent
 
 from game import config
+from game.audio import AudioManager
 from game.effects import DeathBurst
 from game.level import Level
 from game.player import Player
