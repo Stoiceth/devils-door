@@ -43,15 +43,9 @@ class PlayScene(Scene):
         self.run_id = None
         self._start_run()
 
-        # Play story music only inside official (story) levels
-        if self.is_story and STORY_MUSIC.exists():
-            try:
-                if pygame.mixer.music.get_busy():
-                    pygame.mixer.music.fadeout(500)  # longer fade for smooth transition
-                pygame.mixer.music.load(str(STORY_MUSIC))
-                pygame.mixer.music.play(-1)
-            except pygame.error:
-                pass
+        # Keep story music playing at 80% volume (restarted by LoadingScene too)
+        if self.is_story:
+            play_story_music()
 
     # ---------- run tracking ----------
 
@@ -178,6 +172,6 @@ class PlayScene(Scene):
         draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 60))
         draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy - 10))
         if self.is_story and not self.next_id:
-            draw_text(surface, "You beat the final level!", 30, config.YELLOW, (cx, cy + 30))
+            draw_text(surface, "NEXT LEVEL", 48, config.YELLOW, (cx, cy + 100))
         for label, button in self.win_buttons.items():
             button.draw(surface, highlight=True if label == "Continue" else None)

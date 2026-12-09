@@ -30,6 +30,35 @@ class Scene:
         pass
 
 
+from pathlib import Path
+import pygame as _pygame
+
+_ROOT = Path(__file__).resolve().parent.parent
+_MUSIC_OGG = _ROOT / "assets" / "audio" / "music" / "BG On Game.ogg"
+_MUSIC_M4A = _ROOT / "assets" / "audio" / "music" / "BG On Game.m4a"
+MUSIC_FILE = _MUSIC_OGG if _MUSIC_OGG.exists() else _MUSIC_M4A
+
+
+def play_story_music(fade_ms=0):
+    """Start (or resume) the story level music at 80% volume."""
+    if not MUSIC_FILE.exists():
+        return
+    try:
+        current = _pygame.mixer.music.get_busy()
+        if current:
+            _pygame.mixer.music.stop()
+        _pygame.mixer.music.load(str(MUSIC_FILE))
+        _pygame.mixer.music.set_volume(0.8)
+        _pygame.mixer.music.play(-1, fade_ms=fade_ms)
+    except Exception:
+        try:
+            _pygame.mixer.music.load(str(MUSIC_FILE))
+            _pygame.mixer.music.set_volume(0.8)
+            _pygame.mixer.music.play(-1)
+        except Exception:
+            pass
+
+
 class LoadingScene(Scene):
     def __init__(self, manager, task_fn, next_scene_factory, style="startup"):
         super().__init__(manager)
@@ -62,6 +91,10 @@ class LoadingScene(Scene):
         self.anim_frame = 0.0
         self.demon_anim_frame = 0.0
         self.death_burst = None
+
+        # Start story music only inside official (story) levels during loading
+        if style != "startup":
+            play_story_music(fade_ms=300)
 
     def update(self, dt):
         self.elapsed += dt
@@ -186,6 +219,10 @@ class LoadingScene(Scene):
             pygame.draw.rect(surface, config.YELLOW, (self.cx - 280, 300, 560, 30), 2)
             fill = min(556, (self.elapsed / 1.0) * 556)
             pygame.draw.rect(surface, config.YELLOW, (self.cx - 278, 302, fill, 26))
+
+            # Show Next Level prompt when level is completed
+            if self.won:
+                draw_text_centered(surface, "NEXT LEVEL", 48, config.YELLOW, (self.cx, cy + 100))
 
 def draw_text_centered(surface, text, font, color, center):
     text_surf = font.render(text, True, color)
