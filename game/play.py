@@ -18,7 +18,9 @@ CONTINUE_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_n)
 WIN_LOCK = 0.4      # seconds before the win screen accepts input (stops accidental skips)
 
 # Story Mode background music plays only while inside an official level
-STORY_MUSIC = ROOT / "assets" / "audio" / "music" / "BG On Game.m4a"
+MUSIC_M4A = ROOT / "assets" / "audio" / "music" / "BG On Game.m4a"
+MUSIC_OGG = ROOT / "assets" / "audio" / "music" / "BG On Game.ogg"
+STORY_MUSIC = MUSIC_OGG if MUSIC_OGG.exists() else MUSIC_M4A
 
 
 class PlayScene(Scene):
