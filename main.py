@@ -5,12 +5,16 @@ from game import config
 from game.levels_seed import LEVELS
 from game.scene import SceneManager, LoadingScene
 from ui.profiles import ProfileScene
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
 
 
 def main():
     db = Database(config.DB_PATH)
 
     pygame.init()
+    pygame.mixer.init()
     screen = pygame.display.set_mode(
         (config.WIDTH, config.HEIGHT), pygame.SCALED | pygame.FULLSCREEN)
     pygame.display.set_caption(config.TITLE)

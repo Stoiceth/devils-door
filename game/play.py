@@ -1,4 +1,8 @@
+from pathlib import Path
+
 import pygame
+
+ROOT = Path(__file__).resolve().parent.parent
 
 from game import config
 from game.effects import DeathBurst
@@ -12,6 +16,9 @@ from ui.widgets import Button, button_row, draw_text
 JUMP_KEYS = (pygame.K_SPACE, pygame.K_UP, pygame.K_w)
 CONTINUE_KEYS = (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_n)
 WIN_LOCK = 0.4      # seconds before the win screen accepts input (stops accidental skips)
+
+# Story Mode background music plays only while inside an official level
+STORY_MUSIC = ROOT / "assets" / "audio" / "music" / "BG On Game.m4a"
 
 
 class PlayScene(Scene):
@@ -34,6 +41,16 @@ class PlayScene(Scene):
         self.run_id = None
         self._start_run()
 
+        # Play story music only inside official (story) levels
+        if self.is_story and STORY_MUSIC.exists():
+            try:
+                if pygame.mixer.music.get_busy():
+                    pygame.mixer.music.fadeout(500)  # longer fade for smooth transition
+                pygame.mixer.music.load(str(STORY_MUSIC))
+                pygame.mixer.music.play(-1)
+            except pygame.error:
+                pass
+
     # ---------- run tracking ----------
 
     def _start_run(self):
@@ -53,6 +70,8 @@ class PlayScene(Scene):
 
     def on_exit(self):
         self._finish_run(completed=False)   # left without winning
+        if self.is_story:
+            pygame.mixer.music.fadeout(300)
 
     def _die(self, cause):
         x = self.player.rect.centerx
