@@ -5,6 +5,8 @@ import pygame
 from dsa.linked_queue import Queue
 from dsa.sorting import merge_sort
 from game import config
+from game.audio import audio
+from game.demon_sprites import DemonSpriteSystem
 
 T = config.TILE
 
@@ -210,36 +212,81 @@ class Devil(Trap):
         self.clock = 0.0
         self.trail = Queue()
         self.pos = None
+        self.prev_pos = None
+        self.attack_timer = 0.0
+        # Animation state
+        self.sprites = DemonSpriteSystem.load()
+        self.anim_state = "chase"
+        self.anim_frame = 0.0
+        self.anim_speed = 8.0
+        self.facing_right = True
 
     def update(self, dt, level, player_rect):
         self.clock += dt
         self.trail.enqueue((self.clock, player_rect.centerx, player_rect.centery))
         while not self.trail.is_empty() and self.trail.peek()[0] <= self.clock - self.delay:
             _, x, y = self.trail.dequeue()
+            self.prev_pos = self.pos
             self.pos = (x, y)
 
+        # Advance animation
+        frames = self.sprites.get(self.anim_state, [])
+        if frames:
+            self.anim_frame = (self.anim_frame + self.anim_speed * dt) % len(frames)
+
+        # Turn around based on movement direction
+        if self.prev_pos is not None and self.pos is not None:
+            if self.pos[0] > self.prev_pos[0] + 1:
+                self.facing_right = True
+            elif self.pos[0] < self.prev_pos[0] - 1:
+                self.facing_right = False
+
     def hitbox(self):
+        if self.pos is None:
+            return None
         x, y = self.pos
         s = self.SIZE * 0.8
         return pygame.FRect(x - s / 2, y - s / 2, s, s)
 
     def kills(self, rect):
-        return self.pos is not None and rect.colliderect(self.hitbox())
+        hb = self.hitbox()
+        if hb is not None and rect.colliderect(hb):
+            self.attack_timer -= config.MAX_DT if hasattr(config, "MAX_DT") else 1 / 60
+            if self.attack_timer <= 0:
+                audio.play_sfx("attack")
+                self.attack_timer = 0.5
+            return True
+        return False
 
     def draw(self, surface):
         if self.pos is None:
             return
-        red = (200, 20, 20)
-        body = pygame.Rect(0, 0, self.SIZE, self.SIZE)
-        body.center = (int(self.pos[0]), int(self.pos[1]))
-        pygame.draw.rect(surface, red, body, border_radius=6)
-        pygame.draw.polygon(surface, red, [(body.left, body.top + 4), (body.left - 4, body.top - 10),
-                                           (body.left + 8, body.top)])
-        pygame.draw.polygon(surface, red, [(body.right, body.top + 4), (body.right + 4, body.top - 10),
-                                           (body.right - 8, body.top)])
-        for dx in (-6, 6):
-            pygame.draw.circle(surface, config.WHITE, (body.centerx + dx, body.centery - 3), 4)
-            pygame.draw.circle(surface, config.DARK, (body.centerx + dx, body.centery - 3), 2)
+
+        frames = self.sprites.get(self.anim_state, [])
+        if frames:
+            idx = int(self.anim_frame) % len(frames)
+            frame = frames[idx]
+            target_h = int(config.TILE * 1.4)
+            aspect = frame.get_width() / frame.get_height()
+            target_w = int(target_h * aspect)
+            scaled = pygame.transform.scale(frame, (target_w, target_h))
+            if not self.facing_right:
+                scaled = pygame.transform.flip(scaled, True, False)
+            draw_rect = scaled.get_rect(center=(int(self.pos[0]), int(self.pos[1])))
+            surface.blit(scaled, draw_rect)
+        else:
+            # Fallback
+            red = (200, 20, 20)
+            body = pygame.Rect(0, 0, self.SIZE, self.SIZE)
+            body.center = (int(self.pos[0]), int(self.pos[1]))
+            pygame.draw.rect(surface, red, body, border_radius=6)
+            pygame.draw.polygon(surface, red, [(body.left, body.top + 4), (body.left - 4, body.top - 10),
+                                               (body.left + 8, body.top)])
+            pygame.draw.polygon(surface, red, [(body.right, body.top + 4), (body.right + 4, body.top - 10),
+                                               (body.right - 8, body.top)])
+            for dx in (-6, 6):
+                pygame.draw.circle(surface, config.WHITE, (body.centerx + dx, body.centery - 3), 4)
+                pygame.draw.circle(surface, config.DARK, (body.centerx + dx, body.centery - 3), 2)
 
 
 class FloorCollapse(Trap):

@@ -1,7 +1,9 @@
+import os
 import pygame
 
 from game import config
 from game.scene import Scene
+from game.demon_sprites import DemonSpriteSystem
 from game.solver import find_path
 from game.traps import (Pusher, draw_cannon, draw_crumble, draw_saw, draw_spikes_down,
                         draw_spikes_up, draw_trampoline, trigger_center)
@@ -683,6 +685,21 @@ class EditorScene(Scene):
                     button.draw(surface)
                 else:
                     button.draw(surface, highlight=True if label == self.tool else None)
+
+        # Draw demon preview when Devil trap is placed
+        if self._has_devil():
+            try:
+                sprites = DemonSpriteSystem.load()
+                frames = sprites.get("chase", [])
+                if frames:
+                    frame = frames[0]
+                    target_h = 40
+                    aspect = frame.get_width() / frame.get_height()
+                    target_w = int(target_h * aspect)
+                    scaled = pygame.transform.scale(frame, (target_w, target_h))
+                    surface.blit(scaled, (config.WIDTH - target_w - 60, 10))
+            except Exception:
+                pass
 
         if self.state == "name":
             shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)

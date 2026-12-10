@@ -42,3 +42,32 @@ class DeathBurst:
         for x, y, _, _, size, color in self.particles:
             s = max(1, round(size * shrink))
             pygame.draw.rect(surface, color, (x - s / 2, y - s / 2, s, s))
+
+
+class ConfettiBurst:
+    DURATION = 2.0
+    COLORS = (config.YELLOW, config.RED, (100, 200, 255), (100, 255, 100))
+
+    def __init__(self, x, y, count=100):
+        self.time = 0.0
+        self.particles = []
+        for _ in range(count):
+            angle = random.uniform(-math.pi / 2 - 0.5, -math.pi / 2 + 0.5)
+            speed = random.uniform(200, 600)
+            self.particles.append([x, y, math.cos(angle) * speed, math.sin(angle) * speed,
+                                   random.randint(4, 8), random.choice(self.COLORS)])
+
+    @property
+    def done(self):
+        return self.time >= self.DURATION
+
+    def update(self, dt):
+        self.time += dt
+        for p in self.particles:
+            p[3] += 800 * dt  # gravity
+            p[0] += p[2] * dt
+            p[1] += p[3] * dt
+
+    def draw(self, surface):
+        for x, y, _, _, size, color in self.particles:
+            pygame.draw.rect(surface, color, (x, y, size, size))

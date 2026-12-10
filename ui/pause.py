@@ -1,6 +1,7 @@
 import pygame
 
 from game import config
+from game.audio import audio
 from game.scene import Scene
 from ui.widgets import ButtonList, draw_text
 
@@ -15,17 +16,15 @@ class PauseScene(Scene):
         self.overlay.fill((0, 0, 0, 150))
         self.menu = ButtonList(self.OPTIONS, top=config.HEIGHT // 2 + 10)
 
-        # Pause story music while the level is paused
-        self._is_story = getattr(background, "is_story", False)
-        if self._is_story:
-            pygame.mixer.music.pause()
+        # Pause music while the level is paused
+        audio.pause_music()
 
     def _resume(self):
-        pygame.mixer.music.unpause()  # resume story music when gameplay continues
+        audio.unpause_music()  # resume music when gameplay continues
         self.manager.pop()
 
     def _quit(self):
-        pygame.mixer.music.stop()  # stop story music when leaving the level
+        audio.stop_music()  # stop music when leaving the level
         self.manager.pop()   # remove pause
         self.manager.pop()   # remove play -> back to level select
 

@@ -1,5 +1,6 @@
 import pygame
 
+from game.audio import audio
 from game import config
 from game.play import PlayScene
 from game.progress import unlocked_flags
@@ -19,6 +20,7 @@ class LevelSelectScene(Scene):
         self.confirm_delete = False
         self.message = ""
         self.message_color = config.GREEN
+        audio.play_music("default")
         labels = (["Play", "Stats", "Back"] if official else
                   ["Play", "Stats", "Edit", "New", "Delete", "Back"])
         self.actions = button_row(labels, config.HEIGHT - 45, width=140)
@@ -37,6 +39,7 @@ class LevelSelectScene(Scene):
 
     def on_resume(self):
         self.refresh()   # a level may have been beaten, created, edited or deleted
+        audio.play_music("default")
 
     def _selected_id(self):
         return self.levels[self.selected]["id"]
@@ -81,9 +84,11 @@ class LevelSelectScene(Scene):
         if action == "Play":
             if self.unlocked[self.selected]:
                 # Wrap the PlayScene in a LoadingScene
-                level_id = self._selected_id()
+                level_data = self.levels[self.selected]
+                level_id = level_data["id"]
+                level_name = level_data["name"]
                 play_factory = lambda m: PlayScene(m, level_id)
-                self.manager.push(LoadingScene(self.manager, lambda: None, play_factory, style="ingame"))
+                self.manager.push(LoadingScene(self.manager, lambda: None, play_factory, style=level_name))
             else:
                 self.message, self.message_color = "Locked: beat the previous level first", config.RED
         elif action == "Stats":
@@ -111,6 +116,7 @@ class LevelSelectScene(Scene):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i, rect in self._visible():
                 if rect.collidepoint(event.pos):
+                    audio.play_sfx("click")
                     if i == self.selected:
                         self._do("Play")      # click a selected level again to play it
                     else:
@@ -119,21 +125,29 @@ class LevelSelectScene(Scene):
         elif event.type == pygame.MOUSEWHEEL and self.levels:
             self.selected = max(0, min(len(self.levels) - 1, self.selected - event.y))
         elif key == pygame.K_ESCAPE:
+            audio.play_sfx("click")
             self._do("Back")
         elif key in (pygame.K_UP, pygame.K_w) and self.levels:
+            audio.play_sfx("click")
             self.selected = (self.selected - 1) % len(self.levels)
         elif key in (pygame.K_DOWN, pygame.K_s) and self.levels:
+            audio.play_sfx("click")
             self.selected = (self.selected + 1) % len(self.levels)
         elif key in (pygame.K_RETURN, pygame.K_SPACE):
+            audio.play_sfx("click")
             self._do("Play")
         elif key == pygame.K_l:
+            audio.play_sfx("click")
             self._do("Stats")
         elif not self.official:
             if key == pygame.K_n:
+                audio.play_sfx("click")
                 self._do("New")
             elif key == pygame.K_e:
+                audio.play_sfx("click")
                 self._do("Edit")
             elif key in (pygame.K_DELETE, pygame.K_x):
+                audio.play_sfx("click")
                 self._do("Delete")
 
     def draw(self, surface):

@@ -1,15 +1,18 @@
+from game.audio import audio
 from game import config
 from game.scene import Scene
 from ui.level_select import LevelSelectScene
+from ui.settings import SettingsScene
 from ui.widgets import ButtonList, draw_text
 
 
 class MenuScene(Scene):
-    OPTIONS = ["Story Mode", "Custom Levels", "Switch Player", "Quit"]
+    OPTIONS = ["Story Mode", "Custom Levels", "Settings", "Switch Player", "Quit"]
 
     def __init__(self, manager):
         super().__init__(manager)
         self.menu = ButtonList(self.OPTIONS, top=270)
+        audio.play_music("default")
 
     def handle_event(self, event):
         choice = self.menu.handle_event(event)
@@ -20,6 +23,8 @@ class MenuScene(Scene):
             self.manager.push(LevelSelectScene(self.manager, official=True))
         elif option == "Custom Levels":
             self.manager.push(LevelSelectScene(self.manager, official=False))
+        elif option == "Settings":
+            self.manager.push(SettingsScene(self.manager))
         elif option == "Switch Player":
             self.manager.user = None
             self.manager.pop()        # back to the profile screen

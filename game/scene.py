@@ -1,6 +1,7 @@
 import pygame
 from dsa.stack import Stack
 from game import config
+from game.audio import audio
 from game.player import Player
 from game.demon_sprites import DemonSpriteSystem
 from game.effects import DeathBurst
@@ -60,11 +61,12 @@ def play_story_music(fade_ms=0):
 
 
 class LoadingScene(Scene):
-    def __init__(self, manager, task_fn, next_scene_factory, style="startup"):
+    def __init__(self, manager, task_fn, next_scene_factory, style="startup", music="default"):
         super().__init__(manager)
         self.task_fn = task_fn
         self.next_scene_factory = next_scene_factory
         self.style = style
+        self.music_type = music
         self.task_done = False
         self.elapsed = 0
         # 2s chase + 1s caught + 0.5s zoom = 3.5s total
@@ -92,9 +94,16 @@ class LoadingScene(Scene):
         self.demon_anim_frame = 0.0
         self.death_burst = None
 
-        # Start story music only inside official (story) levels during loading
-        if style != "startup":
-            play_story_music(fade_ms=300)
+        # Play level-specific music on loading screen
+        if style == "startup":
+            audio.play_music("default")
+        else:
+            if audio.is_demon_level(music):
+                audio.play_music("demon")
+            elif "custom" in music.lower() or not getattr(self, 'is_story', True):
+                audio.play_music("custom")
+            else:
+                audio.play_music("story")
 
     def update(self, dt):
         self.elapsed += dt
@@ -126,6 +135,8 @@ class LoadingScene(Scene):
                 self.demon_rect.center = self.player_rect.center
                 if self.death_burst is None:
                     self.death_burst = DeathBurst(self.player_rect.centerx, self.player_rect.centery)
+                    audio.play_music("demon")
+                    audio.play_sfx("attack")
             elif self.elapsed < 3.0:
                 self.phase = "zoom"
                 zoom_progress = min(1.0, (self.elapsed - 2.5) / 0.5)
@@ -220,10 +231,6 @@ class LoadingScene(Scene):
             fill = min(556, (self.elapsed / 1.0) * 556)
             pygame.draw.rect(surface, config.YELLOW, (self.cx - 278, 302, fill, 26))
 
-            # Show Next Level prompt when level is completed
-            if self.won:
-                draw_text_centered(surface, "NEXT LEVEL", 48, config.YELLOW, (self.cx, cy + 100))
-
 def draw_text_centered(surface, text, font, color, center):
     text_surf = font.render(text, True, color)
     rect = text_surf.get_rect(center=center)
@@ -253,7 +260,12 @@ class SceneManager:
                 self._stack.peek().on_resume()
 
     def replace(self, scene):
-        self.pop()
+        # Replace the top scene without resuming the one underneath -- the
+        # incoming scene is responsible for its own music/state. Calling
+        # on_resume() here would blast the underlying scene's menu music over
+        # the level music the new scene just started.
+        if not self._stack.is_empty():
+            self._stack.pop().on_exit()
         self.push(scene)
 
     def clear(self):

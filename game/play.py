@@ -5,11 +5,12 @@ import pygame
 ROOT = Path(__file__).resolve().parent.parent
 
 from game import config
-from game.audio import AudioManager
-from game.effects import DeathBurst
+from game.audio import audio
+from game.effects import DeathBurst, ConfettiBurst
 from game.level import Level
 from game.player import Player
 from game.scene import Scene
+from game.audio import audio
 from game.traps import TrapSystem
 from ui.pause import PauseScene
 from ui.widgets import Button, button_row, draw_text
@@ -33,8 +34,9 @@ class PlayScene(Scene):
         self.traps = TrapSystem(self.level, data["traps"])
         self.is_story = data["official"]
         self.next_id = manager.db.next_official_level_id(level_id) if self.is_story else None
+        self.level_name = data["name"]
 
-        labels = (["Continue"] if self.next_id else []) + ["Retry", "Levels"]
+        labels = (["Next Level"] if self.next_id else []) + ["Retry", "Levels"]
         self.win_buttons = button_row(labels, config.HEIGHT // 2 + 85, width=170)
         self.pause_button = Button("Pause", (config.WIDTH - 55, 24), size=(90, 32), font_size=22)
         self.shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
@@ -44,9 +46,13 @@ class PlayScene(Scene):
         self.run_id = None
         self._start_run()
 
-        # Keep story music playing at 80% volume (restarted by LoadingScene too)
-        if self.is_story:
-            play_story_music()
+        # Wire music based on level category
+        if audio.is_demon_level(self.level_name):
+            audio.play_music("demon")
+        elif not self.is_story:
+            audio.play_music("custom")
+        else:
+            audio.play_music("story")
 
     # ---------- run tracking ----------
 
@@ -56,6 +62,7 @@ class PlayScene(Scene):
         self.won = False
         self.win_time = 0.0
         self.burst = None
+        self.confetti = None
         self.run_id = self.manager.db.start_run(self.manager.user["id"], self.level_id)
         self.respawn()
 
@@ -76,6 +83,7 @@ class PlayScene(Scene):
         self.manager.db.record_death(self.run_id, x, y, cause)
         self.deaths += 1
         self.burst = DeathBurst(x, min(y, config.HEIGHT - 10))  # respawn when the effect ends
+        audio.play_sfx("death")
 
     def respawn(self):
         self.traps.reset()
@@ -84,7 +92,7 @@ class PlayScene(Scene):
     # ---------- actions ----------
 
     def _win_action(self, action):
-        if action == "Continue" and self.next_id:
+        if action == "Next Level" and self.next_id:
             self.manager.replace(PlayScene(self.manager, self.next_id))   # load the next level
         elif action == "Retry":
             self._start_run()
@@ -101,13 +109,17 @@ class PlayScene(Scene):
                 return
             for label, button in self.win_buttons.items():
                 if button.handle_event(event):
+                    audio.play_sfx("click")
                     self._win_action(label)
                     return
             if key in CONTINUE_KEYS:
-                self._win_action("Continue" if self.next_id else "Levels")
+                audio.play_sfx("click")
+                self._win_action("Next Level" if self.next_id else "Levels")
             elif key == pygame.K_r:
+                audio.play_sfx("click")
                 self._win_action("Retry")
             elif key == pygame.K_ESCAPE:
+                audio.play_sfx("click")
                 self._win_action("Levels")
             return
 
@@ -123,6 +135,8 @@ class PlayScene(Scene):
     def update(self, dt):
         if self.won:
             self.win_time += dt
+            if self.confetti:
+                self.confetti.update(dt)
             return
         self.elapsed += dt
         if self.burst:
@@ -145,6 +159,8 @@ class PlayScene(Scene):
         elif self.player.rect.colliderect(self.level.door_rect()):
             self.won = True
             self._finish_run(completed=True)
+            audio.play_sfx("win")
+            self.confetti = ConfettiBurst(config.WIDTH // 2, 100)
 
     def draw(self, surface):
         self.level.draw(surface)
@@ -155,6 +171,9 @@ class PlayScene(Scene):
             if alpha:
                 self.flash.fill((200, 0, 0, alpha))
                 surface.blit(self.flash, (0, 0))
+        elif self.won and self.confetti:
+            self.confetti.draw(surface)
+            self.player.draw(surface)
         else:
             self.player.draw(surface)
 
@@ -169,10 +188,10 @@ class PlayScene(Scene):
             return
 
         surface.blit(self.shade, (0, 0))
+        if self.confetti:
+            self.confetti.draw(surface)
         cx, cy = config.WIDTH // 2, config.HEIGHT // 2
         draw_text(surface, "LEVEL COMPLETE", 64, config.WHITE, (cx, cy - 60))
         draw_text(surface, f"{self.elapsed:.2f}s   |   {self.deaths} deaths", 32, config.WHITE, (cx, cy - 10))
-        if self.is_story and not self.next_id:
-            draw_text(surface, "NEXT LEVEL", 48, config.YELLOW, (cx, cy + 100))
         for label, button in self.win_buttons.items():
-            button.draw(surface, highlight=True if label == "Continue" else None)
+            button.draw(surface, highlight=True if label == "Next Level" else None)

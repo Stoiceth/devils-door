@@ -1,6 +1,7 @@
 import pygame
 
 from game import config
+from game.audio import audio
 from game.scene import Scene
 from ui.menu import MenuScene
 from ui.widgets import TextInput, button_row, draw_text
@@ -19,6 +20,7 @@ class ProfileScene(Scene):
         self.message = ""
         self.message_color = config.RED
         self.eat_text = False        # skip the letter typed by the N / E shortcut itself
+        audio.play_music("default")
         self.actions = button_row(["Play", "New Player", "Rename", "Delete", "Quit"],
                                   config.HEIGHT - 45, width=150)
         self.name_input = TextInput("Player name", (cx - 160, 230, 320, 42), max_len=16)
@@ -34,6 +36,7 @@ class ProfileScene(Scene):
 
     def on_resume(self):
         self.refresh()
+        audio.play_music("default")
 
     def _visible(self):
         start = max(0, min(self.selected - VISIBLE // 2, len(self.players) - VISIBLE))
@@ -74,6 +77,7 @@ class ProfileScene(Scene):
         self.message, self.message_color = "Saved", config.GREEN
 
     def _play(self):
+        audio.play_sfx("click")
         if not self.players:
             return
         player = self.players[self.selected]
@@ -136,6 +140,7 @@ class ProfileScene(Scene):
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i, rect in self._visible():
                 if rect.collidepoint(event.pos):
+                    audio.play_sfx("click")
                     if i == self.selected:
                         self._play()          # click the selected player again to play
                     else:

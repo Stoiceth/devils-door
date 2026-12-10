@@ -3,6 +3,7 @@ from functools import lru_cache
 import pygame
 
 from game import config
+from game.audio import audio
 
 
 @lru_cache(maxsize=32)
@@ -67,7 +68,9 @@ class Button:
         if event.type == pygame.MOUSEMOTION:
             self.hover = self.rect.collidepoint(event.pos)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-            return self.rect.collidepoint(event.pos)
+            if self.rect.collidepoint(event.pos):
+                audio.play_sfx("click")
+                return True
         return False
 
     def draw(self, surface, highlight=None):
@@ -97,6 +100,7 @@ class ButtonList:
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 self.selected = (self.selected + 1) % n
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                audio.play_sfx("click")
                 return self.selected
             return None
         for i, button in enumerate(self.buttons):
