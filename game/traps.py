@@ -379,6 +379,7 @@ class Shot:
         out = not (0 <= self.x <= config.WIDTH and self.y <= config.HEIGHT)
         if hit and self.bomb:
             self.blast = self.BLAST_TIME
+            audio.play_sfx("bomb_explode")
         elif hit or out:
             self.done = True
 
@@ -428,6 +429,7 @@ class Cannon(Trap):
             self.timer -= dt
             if self.timer <= 0:
                 self.timer += self.interval
+                audio.play_sfx("cannon_shoot")
                 self.shots.enqueue(self._new_shot())
         for shot in self.shots:
             shot.update(dt, level)

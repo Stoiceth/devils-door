@@ -40,7 +40,9 @@ class AudioManager:
             "walk": "Player Walk.mp3",
             "death": "Player Died.mp3",
             "win": "Level beat.mp3",
-            "attack": "Demon attack.mp3"
+            "attack": "Demon attack.mp3",
+            "cannon_shoot": "Cannon Shooting.mp3",
+            "bomb_explode": "Bomb Explosion.mp3"
         }
         for key, filename in sfx_files.items():
             path = audio_dir / filename
