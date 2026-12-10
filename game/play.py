@@ -44,6 +44,7 @@ class PlayScene(Scene):
         self.flash = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
 
         self.run_id = None
+        self._next_level = False   # set True when continuing to the next level
         self._start_run()
 
         # Wire music based on level category
@@ -74,7 +75,7 @@ class PlayScene(Scene):
 
     def on_exit(self):
         self._finish_run(completed=False)   # left without winning
-        if self.is_story:
+        if self.is_story and not self._next_level:
             pygame.mixer.music.fadeout(300)
 
     def _die(self, cause):
@@ -93,10 +94,12 @@ class PlayScene(Scene):
 
     def _win_action(self, action):
         if action == "Next Level" and self.next_id:
+            self._next_level = True   # don't fade music on exit
             self.manager.replace(PlayScene(self.manager, self.next_id))   # load the next level
         elif action == "Retry":
             self._start_run()
         elif action == "Levels":
+            self._next_level = False  # fade music on exit
             self.manager.pop()
 
     # ---------- scene ----------
