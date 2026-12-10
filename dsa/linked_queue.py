@@ -41,6 +41,22 @@ class Queue:
             raise IndexError("peek from empty queue")
         return self._head.value
 
+    def remove(self, value):
+        """Remove the first node holding `value`. Silently ignores missing items."""
+        prev = None
+        node = self._head
+        while node is not None:
+            if node.value is value:
+                if prev is None:
+                    self._head = node.next
+                else:
+                    prev.next = node.next
+                if node.next is None:
+                    self._tail = prev
+                self._size -= 1
+                return
+            prev, node = node, node.next
+
     def is_empty(self):
         return self._head is None
 

@@ -611,9 +611,21 @@ class TrapSystem:
         self.armed = []                 # reached their column, waiting for the player to come close
 
     def update(self, dt, player_rect):
-        # 1. Queue (sorted by column): only the front can be next, so this is O(1) per frame
-        while not self.pending.is_empty() and player_rect.centerx >= self.pending.peek().trigger_x * T:
-            self.armed.append(self.pending.dequeue())
+        # 1. Direction-agnostic arming: a pending trap is ready once the player
+        #    reaches its trigger radius (if it has one) or passes its trigger
+        #    column. Passing the column works in either direction, so paths
+        #    that loop back left (e.g. Level 4 upper platforms) arm too.
+        #    Scans every pending trap (trap counts are small) so a trap on the
+        #    right isn't blocked by one on the left.
+        now_armed = []
+        for trap in list(self.pending):
+            if trap.radius is not None and trap.in_range(player_rect):
+                now_armed.append(trap)
+            elif player_rect.centerx >= trap.trigger_x * T:
+                now_armed.append(trap)
+        for trap in now_armed:
+            self.pending.remove(trap)
+            self.armed.append(trap)
         # 2. Armed traps fire once the player is inside their radius
         if self.armed:
             still_waiting = []
