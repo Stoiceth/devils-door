@@ -36,23 +36,24 @@ DEVIL = {"type": "devil", "delay": 1.2}
 DEFAULTS = {
     "pusher": {"w": 2, "h": 3, "dist": 8, "speed": 260, "dir": "right", "hidden": True},
     "saw": {"range": 4, "axis": "x", "speed": 120},
-    "cannon": {"dir": "left", "interval": 1.6},
+    "cannon": {"dir": "left", "interval": 1.6, "angle": 0},
 }
 
 # Settings panel. Numbers: (label, key, step, min, max). Choices: (label, key, options)
 RADIUS = ("Radius", "radius", 0.5, 0.5, 15)
 TRIGGER = ("Trigger col", "trigger_x", 1, 0, COLS - 1)
 TRIGGER_DIR = ("Trigger dir", "trigger_dir", ("both", "left_to_right", "right_to_left"))
+ANGLE = ("Angle", "angle", 90, 0, 270)  # degrees: 0, 90, 180, 270
 FIELDS = {
     "pusher": [("Width", "w", 1, 1, 12), ("Height", "h", 1, 1, 12), ("Distance", "dist", 1, 1, 30),
                ("Speed", "speed", 40, 40, 900), ("Direction", "dir", ("right", "left", "down", "up")),
                ("Hidden", "hidden", (True, False)), TRIGGER, TRIGGER_DIR, RADIUS],
-    "spike": [TRIGGER, TRIGGER_DIR, RADIUS],
-    "falling_spike": [TRIGGER, TRIGGER_DIR, RADIUS],
+    "spike": [TRIGGER, TRIGGER_DIR, RADIUS, ANGLE],
+    "falling_spike": [TRIGGER, TRIGGER_DIR, RADIUS, ANGLE],
     "floor_collapse": [TRIGGER, TRIGGER_DIR, RADIUS],
     "invert": [TRIGGER, TRIGGER_DIR, RADIUS],
-    "saw": [("Range", "range", 1, 0, 15), ("Axis", "axis", ("x", "y")), ("Speed", "speed", 30, 30, 450)],
-    "cannon": [("Direction", "dir", ("left", "right", "down")), ("Interval", "interval", 0.2, 0.4, 5.0)],
+    "saw": [("Range", "range", 1, 0, 15), ("Axis", "axis", ("x", "y")), ("Speed", "speed", 30, 30, 450), ANGLE],
+    "cannon": [("Direction", "dir", ("left", "right", "down", "up")), ("Interval", "interval", 0.2, 0.4, 5.0), ANGLE],
 }
 
 

@@ -95,70 +95,153 @@ class Trap:
 
 
 class Spike(Trap):
-    """Visible spike, or a hidden one that pops up if it has a trigger_x."""
+    """Visible spike, or a hidden one that pops up if it has a trigger_x.
+    angle: 0=up, 90=right, 180=down, 270=left (degrees)"""
     RISE_TIME = 0.08
 
     def __init__(self, data):
         super().__init__(data)
+        self.angle = data.get("angle", 0)  # 0, 90, 180, 270
         self.progress = 1.0 if self.active else 0.0
 
     def update(self, dt, level, player_rect):
         if self.active and self.progress < 1.0:
             self.progress = min(1.0, self.progress + dt / self.RISE_TIME)
 
+    def _get_orientation(self):
+        """Convert angle to orientation: 'up', 'right', 'down', 'left'"""
+        a = self.angle % 360
+        if a == 0:
+            return "up"
+        elif a == 90:
+            return "right"
+        elif a == 180:
+            return "down"
+        else:  # 270
+            return "left"
+
     def hitbox(self):
         h = T * 0.6 * self.progress
-        return pygame.FRect(self.x * T + 4, (self.y + 1) * T - h, T - 8, h)
+        orient = self._get_orientation()
+        if orient == "up":
+            return pygame.FRect(self.x * T + 4, (self.y + 1) * T - h, T - 8, h)
+        elif orient == "down":
+            return pygame.FRect(self.x * T + 4, self.y * T, T - 8, h)
+        elif orient == "right":
+            return pygame.FRect(self.x * T + T - h, self.y * T + 4, h, T - 8)
+        else:  # left
+            return pygame.FRect(self.x * T, self.y * T + 4, h, T - 8)
 
     def kills(self, rect):
         return self.progress >= 0.5 and rect.colliderect(self.hitbox())
 
     def draw(self, surface):
         if self.progress > 0:
-            draw_spikes_up(surface, self.x, self.y, T * 0.6 * self.progress, config.DARK)
+            orient = self._get_orientation()
+            height = T * 0.6 * self.progress
+            if orient == "up":
+                draw_spikes_up(surface, self.x, self.y, height, config.DARK)
+            elif orient == "down":
+                draw_spikes_down(surface, self.x * T, self.y * T, config.DARK)
+            elif orient == "right":
+                # Draw spikes pointing right
+                base_y = self.y * T + T // 2
+                for i in range(3):
+                    top = base_y - T / 2 + i * T / 3
+                    pygame.draw.polygon(surface, config.DARK,
+                                        [(self.x * T + T, top), (self.x * T + T - height, top + T / 6), (self.x * T + T, top + T / 3)])
+            else:  # left
+                base_y = self.y * T + T // 2
+                for i in range(3):
+                    top = base_y - T / 2 + i * T / 3
+                    pygame.draw.polygon(surface, config.DARK,
+                                        [(self.x * T, top), (self.x * T + height, top + T / 6), (self.x * T, top + T / 3)])
 
 
 class FallingSpike(Trap):
-    """Hangs from a ceiling. Drops when the player reaches trigger_x
-    (default: one column before the spike)."""
+    """Hangs from a ceiling/wall. Drops when the player reaches trigger_x
+    (default: one column before the spike).
+    angle: 0=down, 90=left, 180=up, 270=right (degrees) - direction it falls"""
     START_SPEED = 300
     GRAVITY = 2500
 
     def __init__(self, data):
         super().__init__(data)
+        self.angle = data.get("angle", 0)  # 0=down, 90=left, 180=up, 270=right
         if self.trigger_x is None:
             self.trigger_x = max(0, self.x - 1)
         self.active = False
-        self.top = self.y * T          # y of the spike base, in pixels
+        self.pos = [float(self.x * T + T / 2), float(self.y * T + T / 2)]  # center position
+        self.vx = 0.0
         self.vy = 0.0
         self.gone = False
 
+    def _get_direction_vector(self):
+        """Get unit vector for fall direction based on angle"""
+        a = self.angle % 360
+        if a == 0:  # down
+            return (0, 1)
+        elif a == 90:  # left
+            return (-1, 0)
+        elif a == 180:  # up
+            return (0, -1)
+        else:  # 270, right
+            return (1, 0)
+
     def activate(self, level):
         super().activate(level)
-        self.vy = self.START_SPEED
+        dx, dy = self._get_direction_vector()
+        self.vx = dx * self.START_SPEED
+        self.vy = dy * self.START_SPEED
 
     def update(self, dt, level, player_rect):
         if not self.active or self.gone:
             return
-        self.vy += self.GRAVITY * dt
-        self.top += self.vy * dt
-        tip_row = int((self.top + T * 0.6) // T)
-        if level.is_solid(self.x, tip_row) or self.top > config.HEIGHT:
-            self.gone = True             # shatters on the floor
+        dx, dy = self._get_direction_vector()
+        self.vx += dx * self.GRAVITY * dt
+        self.vy += dy * self.GRAVITY * dt
+        self.pos[0] += self.vx * dt
+        self.pos[1] += self.vy * dt
+        # Check if hit solid ground
+        tip_x = int((self.pos[0] + dx * T * 0.6) // T)
+        tip_y = int((self.pos[1] + dy * T * 0.6) // T)
+        if level.is_solid(tip_x, tip_y) or self.pos[1] > config.HEIGHT or self.pos[1] < 0 or self.pos[0] < 0 or self.pos[0] > config.WIDTH:
+            self.gone = True
 
     def hitbox(self):
-        return pygame.FRect(self.x * T + 4, self.top, T - 8, T * 0.6)
+        return pygame.FRect(self.pos[0] - T / 2 + 4, self.pos[1] - T / 2, T - 8, T * 0.6)
 
     def kills(self, rect):
         return not self.gone and rect.colliderect(self.hitbox())
 
     def draw(self, surface):
         if not self.gone:
-            draw_spikes_down(surface, self.x * T, self.top, config.DARK)
+            a = self.angle % 360
+            if a == 0:
+                draw_spikes_down(surface, int(self.pos[0] - T / 2), int(self.pos[1] - T / 2), config.DARK)
+            elif a == 180:
+                # Up - flip the down spike
+                draw_spikes_up(surface, int(self.pos[0] - T / 2), int(self.pos[1] - T / 2), T * 0.6, config.DARK)
+            elif a == 90:
+                # Left - draw horizontal spike pointing left
+                base_x = int(self.pos[0] - T / 2)
+                base_y = int(self.pos[1] - T / 2)
+                for i in range(3):
+                    left = base_y + i * T / 3
+                    pygame.draw.polygon(surface, config.DARK,
+                                        [(base_x + T, left), (base_x + T - T * 0.6, left + T / 6), (base_x + T, left + T / 3)])
+            else:  # 270, right
+                base_x = int(self.pos[0] - T / 2)
+                base_y = int(self.pos[1] - T / 2)
+                for i in range(3):
+                    left = base_y + i * T / 3
+                    pygame.draw.polygon(surface, config.DARK,
+                                        [(base_x, left), (base_x + T * 0.6, left + T / 6), (base_x, left + T / 3)])
 
 
 class Saw(Trap):
-    """Spinning blade patrolling back and forth. axis 'x' or 'y', range in tiles."""
+    """Spinning blade patrolling back and forth. axis 'x' or 'y', range in tiles.
+    angle: start angle offset in degrees (0, 90, 180, 270)"""
     RADIUS = T * 0.45
 
     def __init__(self, data):
@@ -167,7 +250,7 @@ class Saw(Trap):
         self.speed = data.get("speed", 120)
         self.axis = data.get("axis", "x")
         self.travel = 0.0
-        self.angle = 0.0
+        self.angle = math.radians(data.get("angle", 0))  # start angle in radians
 
     def update(self, dt, level, player_rect):
         self.angle += dt * 12
@@ -196,6 +279,7 @@ class InvertControls(Trap):
 
     def __init__(self, data):
         super().__init__(data)
+        self.angle = data.get("angle", 0)  # placeholder, not used yet
         if self.trigger_x is None:
             self.trigger_x = self.x
         self.active = False
@@ -335,13 +419,16 @@ class DoorRun(Trap):
 def draw_cannon(surface, c, r, direction):
     body = pygame.Rect(c * T + 4, r * T + 6, T - 8, T - 12)
     pygame.draw.rect(surface, config.DARK, body, border_radius=4)
+    cx = c * T + T // 2
     cy = r * T + T // 2
     if direction == "left":
         barrel = pygame.Rect(c * T - 4, cy - 4, 12, 8)
     elif direction == "right":
         barrel = pygame.Rect(c * T + T - 8, cy - 4, 12, 8)
-    else:
-        barrel = pygame.Rect(c * T + T // 2 - 4, r * T + T - 8, 8, 12)
+    elif direction == "up":
+        barrel = pygame.Rect(cx - 4, r * T - 4, 8, 12)
+    else:  # down
+        barrel = pygame.Rect(cx - 4, r * T + T - 8, 8, 12)
     pygame.draw.rect(surface, config.DARK, barrel)
 
 
@@ -404,7 +491,7 @@ class Shot:
 
 
 class Cannon(Trap):
-    """Fires every `interval` seconds. dir: 'left', 'right', or 'down' (drops bombs).
+    """Fires every `interval` seconds. dir: 'left', 'right', 'down' (drops bombs), or 'up'.
     One cannon's shots expire in the order they were fired (FIFO), so they live in
     a Queue and dead shots are removed from the front in O(1)."""
     BULLET_SPEED = 260
@@ -423,6 +510,8 @@ class Cannon(Trap):
             return Shot(cx - T / 2, cy, -self.BULLET_SPEED, 0, bomb=False)
         if self.dir == "right":
             return Shot(cx + T / 2, cy, self.BULLET_SPEED, 0, bomb=False)
+        if self.dir == "up":
+            return Shot(cx, cy - T / 2, 0, -self.BULLET_SPEED, bomb=False)
         return Shot(cx, cy + T / 2, 0, 60, bomb=True)
 
     def update(self, dt, level, player_rect):
@@ -453,6 +542,7 @@ class Crumble(Trap):
 
     def __init__(self, data):
         super().__init__(data)
+        self.angle = data.get("angle", 0)  # placeholder, not used yet
         self.timer = None         # starts counting once touched
         self.gone = False
 
@@ -546,7 +636,23 @@ class Pusher(Trap):
 
     def draw(self, surface):
         if self.registered:
-            pygame.draw.rect(surface, config.YELLOW, self.block)   # looks exactly like ground
+            pygame.draw.rect(surface, config.YELLOW, self.block)
+            # Draw arrow indicator showing push direction
+            cx = self.block.centerx
+            cy = self.block.centery
+            arrow_len = min(self.block.width, self.block.height) * 0.3
+            if self.dir == "right":
+                pygame.draw.polygon(surface, config.DARK,
+                                    [(cx + arrow_len, cy), (cx, cy - arrow_len/2), (cx, cy + arrow_len/2)])
+            elif self.dir == "left":
+                pygame.draw.polygon(surface, config.DARK,
+                                    [(cx - arrow_len, cy), (cx, cy - arrow_len/2), (cx, cy + arrow_len/2)])
+            elif self.dir == "up":
+                pygame.draw.polygon(surface, config.DARK,
+                                    [(cx, cy - arrow_len), (cx - arrow_len/2, cy), (cx + arrow_len/2, cy)])
+            else:  # down
+                pygame.draw.polygon(surface, config.DARK,
+                                    [(cx, cy + arrow_len), (cx - arrow_len/2, cy), (cx + arrow_len/2, cy)])
 
 
 class Trampoline(Trap):
@@ -555,6 +661,7 @@ class Trampoline(Trap):
 
     def __init__(self, data):
         super().__init__(data)
+        self.angle = data.get("angle", 0)  # placeholder, not used yet
         self.squash = 0.0
 
     def pad(self):
