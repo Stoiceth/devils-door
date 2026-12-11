@@ -42,14 +42,15 @@ DEFAULTS = {
 # Settings panel. Numbers: (label, key, step, min, max). Choices: (label, key, options)
 RADIUS = ("Radius", "radius", 0.5, 0.5, 15)
 TRIGGER = ("Trigger col", "trigger_x", 1, 0, COLS - 1)
+TRIGGER_DIR = ("Trigger dir", "trigger_dir", ("both", "left_to_right", "right_to_left"))
 FIELDS = {
     "pusher": [("Width", "w", 1, 1, 12), ("Height", "h", 1, 1, 12), ("Distance", "dist", 1, 1, 30),
                ("Speed", "speed", 40, 40, 900), ("Direction", "dir", ("right", "left", "down", "up")),
-               ("Hidden", "hidden", (True, False)), TRIGGER, RADIUS],
-    "spike": [TRIGGER, RADIUS],
-    "falling_spike": [TRIGGER, RADIUS],
-    "floor_collapse": [TRIGGER, RADIUS],
-    "invert": [TRIGGER, RADIUS],
+               ("Hidden", "hidden", (True, False)), TRIGGER, TRIGGER_DIR, RADIUS],
+    "spike": [TRIGGER, TRIGGER_DIR, RADIUS],
+    "falling_spike": [TRIGGER, TRIGGER_DIR, RADIUS],
+    "floor_collapse": [TRIGGER, TRIGGER_DIR, RADIUS],
+    "invert": [TRIGGER, TRIGGER_DIR, RADIUS],
     "saw": [("Range", "range", 1, 0, 15), ("Axis", "axis", ("x", "y")), ("Speed", "speed", 30, 30, 450)],
     "cannon": [("Direction", "dir", ("left", "right", "down")), ("Interval", "interval", 0.2, 0.4, 5.0)],
 }

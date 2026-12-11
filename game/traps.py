@@ -69,6 +69,7 @@ class Trap:
         self.y = data.get("y", 0)
         self.radius = data.get("radius")
         self.trigger_x = data.get("trigger_x")
+        self.trigger_dir = data.get("trigger_dir", "both")   # both | left_to_right | right_to_left
         if self.trigger_x is None and self.radius is not None:
             self.trigger_x = 0                     # radius only: armed from the start
         self.trigger_point = trigger_center(data)
@@ -609,6 +610,7 @@ class TrapSystem:
         waiting = [t for t in self.traps if not t.active]
         self.pending = Queue(merge_sort(waiting, key=lambda t: t.trigger_x))
         self.armed = []                 # reached their column, waiting for the player to come close
+        self._prev_centerx = None       # for trigger direction crossing detection
 
     def update(self, dt, player_rect):
         # 1. Direction-agnostic arming: a pending trap is ready once the player
@@ -617,12 +619,42 @@ class TrapSystem:
         #    that loop back left (e.g. Level 4 upper platforms) arm too.
         #    Scans every pending trap (trap counts are small) so a trap on the
         #    right isn't blocked by one on the left.
+        prev_centerx = self._prev_centerx
+        self._prev_centerx = player_rect.centerx
         now_armed = []
         for trap in list(self.pending):
-            if trap.radius is not None and trap.in_range(player_rect):
-                now_armed.append(trap)
-            elif player_rect.centerx >= trap.trigger_x * T:
-                now_armed.append(trap)
+            if trap.trigger_dir != "both":
+                # Direction-restricted traps arm only when the player crosses
+                # the trigger column in the allowed direction.
+                x = trap.trigger_x * T
+                if trap.trigger_dir == "left_to_right":
+                    crossed = prev_centerx is not None and prev_centerx < x <= player_rect.centerx
+                else:
+                    crossed = prev_centerx is not None and prev_centerx > x >= player_rect.centerx
+                if not crossed:
+                    continue
+            else:
+                # "both" direction: arm when the player crosses the trigger
+                # column in either direction. The radius is only checked AFTER
+                # arming (step 2). Exception: trigger_x=0 means radius-only
+                # trap armed from start. Traps without radius (e.g., InvertControls)
+                # arm when player reaches the column (old behavior).
+                x = trap.trigger_x * T
+                if x == 0:
+                    # Radius-only trap: already armed (handled in __init__),
+                    # but if somehow still pending, arm immediately.
+                    pass
+                elif trap.radius is None:
+                    # No radius: arm when player reaches the column (position-based)
+                    if player_rect.centerx < x:
+                        continue
+                else:
+                    crossed = (prev_centerx is not None and
+                              ((prev_centerx < x <= player_rect.centerx) or
+                               (prev_centerx > x >= player_rect.centerx)))
+                    if not crossed:
+                        continue
+            now_armed.append(trap)
         for trap in now_armed:
             self.pending.remove(trap)
             self.armed.append(trap)
