@@ -57,14 +57,18 @@ class TextInput:
 class Button:
     """Clickable button. handle_event returns True when clicked."""
 
-    def __init__(self, label, center, size=(320, 48), font_size=32):
+    def __init__(self, label, center, size=(320, 48), font_size=32, enabled=True):
         self.label = label
         self.rect = pygame.Rect(0, 0, *size)
         self.rect.center = center
         self.font_size = font_size
         self.hover = False
+        self.enabled = enabled
 
     def handle_event(self, event):
+        if not self.enabled:
+            self.hover = False
+            return False
         if event.type == pygame.MOUSEMOTION:
             self.hover = self.rect.collidepoint(event.pos)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -74,6 +78,11 @@ class Button:
         return False
 
     def draw(self, surface, highlight=None):
+        if not self.enabled:
+            pygame.draw.rect(surface, (40, 20, 20), self.rect, border_radius=8)
+            pygame.draw.rect(surface, (90, 50, 50), self.rect, width=2, border_radius=8)
+            draw_text(surface, self.label, self.font_size, (110, 80, 80), self.rect.center)
+            return
         lit = self.hover if highlight is None else highlight
         bg = config.YELLOW if lit else (60, 30, 30)
         fg = config.DARK if lit else config.WHITE

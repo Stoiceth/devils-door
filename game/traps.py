@@ -296,7 +296,10 @@ class Devil(Trap):
         self.delay = data.get("delay", 1.2)
         self.clock = 0.0
         self.trail = Queue()
-        self.pos = None
+        # Spawn where the editor placed it; (0, 0) means "not placed", so it
+        # appears only once the trail reaches it (keeps old levels unchanged).
+        self.spawn = ((self.x + 0.5) * T, (self.y + 0.5) * T)
+        self.pos = self.spawn if (self.x, self.y) != (0, 0) else None
         self.prev_pos = None
         self.attack_timer = 0.0
         # Animation state
@@ -464,6 +467,12 @@ class Shot:
         self.x += self.vx * dt
         self.y += self.vy * dt
         hit = level.is_solid(int(self.x // T), int(self.y // T))
+        if not hit:
+            # moving push walls count as solid for shots too
+            for block in level.blockers:
+                if circle_hits_rect((self.x, self.y), self.radius(), block):
+                    hit = True
+                    break
         out = not (0 <= self.x <= config.WIDTH and self.y <= config.HEIGHT)
         if hit and self.bomb:
             self.blast = self.BLAST_TIME

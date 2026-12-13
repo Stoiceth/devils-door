@@ -148,6 +148,7 @@ class EditorScene(Scene):
         self.state = "edit"       # "edit" | "name"
         self.menu_open = False
         self.paint_button = None  # 1 = painting, 3 = erasing, None = mouse up
+        self.dragging_devil = False
         self.path = None
         self.message = ""
         self.message_color = config.WHITE
@@ -155,12 +156,17 @@ class EditorScene(Scene):
         self.selected = None      # cell key of the trap being customized
         self.carry = None         # the block currently picked up by a double-click
         self._last_click = (0, None)
+        # undo/redo
+        self._history = []        # snapshots of (grid, cell_traps, other_traps)
+        self._hist_idx = -1
+        self._hist_max = 50
         self.panel_fields = []
         self.panel_buttons = []
         self.close_button = Button("X", (config.WIDTH - 22, TOOLBAR_H + 22), size=(30, 26), font_size=22)
 
-        self.toolbar = button_row(BASIC_TOOLS + ["Obstacles", "Check", "Save", "Back"], 20,
-                                  width=96, height=32, gap=8, font_size=22)
+        self.toolbar = button_row(BASIC_TOOLS + ["Undo", "Redo", "Obstacles", "Check", "Save", "Back"], 20,
+                                  width=80, height=32, gap=6, font_size=18)
+        self._push_history()   # seed the initial state so undo/redo work from the first edit
         menu_x = self.toolbar["Obstacles"].rect.centerx
         labels = OBSTACLES + ["Devil"]
         half = (len(labels) + 1) // 2           # two columns
@@ -203,14 +209,114 @@ class EditorScene(Scene):
             "traps": list(self.cell_traps.values()) + self.other_traps,
         }
 
+    def _devil(self):
+        return next((t for t in self.other_traps if t["type"] == "devil"), None)
+
     def _has_devil(self):
-        return any(t["type"] == "devil" for t in self.other_traps)
+        return self._devil() is not None
 
     def _toggle_devil(self):
         if self._has_devil():
             self.other_traps = [t for t in self.other_traps if t["type"] != "devil"]
         else:
-            self.other_traps.append(dict(DEVIL))
+            devil = dict(DEVIL)
+            devil["x"], devil["y"] = COLS // 2, ROWS // 2   # visible spot; drag it to move
+            self.other_traps.append(devil)
+        self.path = None
+        self._push_history()
+
+    def _devil_rect(self):
+        """Cell rect the devil is drawn at, clamped so it is always on the canvas."""
+        t = self._devil()
+        if t is None:
+            return None
+        c = max(0, min(COLS - 1, t["x"]))
+        r = max(TOOLBAR_H // T, min(ROWS - 1, t["y"]))
+        return pygame.Rect(c * T, r * T, T, T)
+
+    def _move_devil(self, pos):
+        t = self._devil()
+        if t is None:
+            return
+        t["x"] = max(0, min(COLS - 1, pos[0] // T))
+        t["y"] = max(TOOLBAR_H // T, min(ROWS - 1, pos[1] // T))
+        self.path = None
+
+    def _draw_devil(self, surface):
+        box = self._devil_rect()
+        try:
+            frames = DemonSpriteSystem.load().get("chase", [])
+        except Exception:
+            frames = []
+        if frames:
+            frame = frames[0]
+            target_h = int(T * 1.4)
+            aspect = frame.get_width() / frame.get_height()
+            scaled = pygame.transform.scale(frame, (int(target_h * aspect), target_h))
+            surface.blit(scaled, scaled.get_rect(center=box.center))
+        else:
+            draw_text(surface, "DEV", 16, config.RED, box.center)
+        pygame.draw.rect(surface, config.YELLOW if self.dragging_devil else config.WHITE,
+                         box, width=2)
+
+    def _snapshot(self):
+        return (
+            [list(row) for row in self.grid],
+            {k: dict(t) for k, t in self.cell_traps.items()},
+            [dict(t) for t in self.other_traps],
+        )
+
+    def _restore(self, snap):
+        self.grid = [list(row) for row in snap[0]]
+        self.cell_traps = {k: dict(t) for k, t in snap[1].items()}
+        self.other_traps = [dict(t) for t in snap[2]]
+        self.selected = None
+        self.panel_fields = []
+        self.panel_buttons = []
+        self.carry = None
+        self.dragging_devil = False
+        self.path = None
+
+    def _push_history(self):
+        snap = self._snapshot()
+        if self._hist_idx >= 0 and self._history[self._hist_idx] == snap:
+            self._sync_history_buttons()
+            return
+        self._history = self._history[:self._hist_idx + 1]
+        self._history.append(snap)
+        if len(self._history) > self._hist_max:
+            self._history.pop(0)
+        self._hist_idx = len(self._history) - 1
+        self._sync_history_buttons()
+
+    def _sync_history_buttons(self):
+        """Undo/Redo are clickable only while there is something to undo/redo."""
+        toolbar = getattr(self, "toolbar", None)
+        if toolbar:
+            toolbar["Undo"].enabled = self._can_undo()
+            toolbar["Redo"].enabled = self._can_redo()
+
+    def _can_undo(self):
+        return self._hist_idx > 0
+
+    def _can_redo(self):
+        return self._hist_idx < len(self._history) - 1
+
+    def undo(self):
+        if not self._can_undo():
+            return False
+        self._hist_idx -= 1
+        self._restore(self._history[self._hist_idx])
+        self._sync_history_buttons()
+        return True
+
+    def redo(self):
+        if not self._can_redo():
+            return False
+        self._hist_idx += 1
+        self._restore(self._history[self._hist_idx])
+        self._sync_history_buttons()
+        return True
 
     def _clear_char(self, ch):
         for row in self.grid:
@@ -363,6 +469,7 @@ class EditorScene(Scene):
             self.carry = None
         self.message = ""
         self.path = None
+        self._push_history()
 
     # ---------- settings panel ----------
 
@@ -406,6 +513,7 @@ class EditorScene(Scene):
         if trap["type"] == "pusher" and "ax" in trap:
             layout_pusher(trap)
         self.path = None
+        self._push_history()
 
     # ---------- actions ----------
 
@@ -447,6 +555,12 @@ class EditorScene(Scene):
         self.message, self.message_color = f"Saved '{self.name}'", config.GREEN
 
     def _toolbar_action(self, label):
+        if label == "Undo":
+            self.undo()
+            return
+        if label == "Redo":
+            self.redo()
+            return
         if label == "Obstacles":
             self.menu_open = not self.menu_open
             return
@@ -516,23 +630,44 @@ class EditorScene(Scene):
             if event.type == pygame.MOUSEBUTTONDOWN and self._panel_rect().collidepoint(event.pos):
                 return                         # clicks on the panel never paint
 
+        # Drag the devil around the grid
+        if self._has_devil() and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 \
+                and self._devil_rect().collidepoint(event.pos):
+            self.dragging_devil = True
+            self.paint_button = None
+            return
+        if self.dragging_devil:
+            if event.type == pygame.MOUSEMOTION:
+                self._move_devil(event.pos)
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                self.dragging_devil = False
+                self._push_history()
+            return
+
         if (event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3)
                 and event.pos[1] >= TOOLBAR_H):
             self.paint_button = event.button     # painting starts only from a click inside the grid
             self._paint_at(event.pos, first_click=True)
         elif event.type == pygame.MOUSEBUTTONUP and event.button == self.paint_button:
             self.paint_button = None
+            self._push_history()
         elif key in TOOL_KEYS:
             self.tool = TOOL_KEYS[key]
         elif key == pygame.K_v:
             self._check()
         elif key == pygame.K_s and event.mod & pygame.KMOD_CTRL:
             self._request_save()
+        elif key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+            self.undo()
+        elif key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
+            self.redo()
         elif key == pygame.K_ESCAPE:
             self.manager.pop()
 
     def update(self, dt):
-        if self.state == "edit" and self.paint_button and not self.menu_open:
+        if self.dragging_devil:
+            self._move_devil(pygame.mouse.get_pos())
+        elif self.state == "edit" and self.paint_button and not self.menu_open:
             self._paint_at(pygame.mouse.get_pos())   # drag to paint
 
     # ---------- drawing ----------
@@ -649,6 +784,10 @@ class EditorScene(Scene):
                 button.draw(surface, highlight=(label == self.tool))
             elif label == "Obstacles":
                 button.draw(surface, highlight=(self.menu_open or self.tool in OBSTACLES))
+            elif label == "Undo":
+                button.draw(surface, highlight=self._can_undo())
+            elif label == "Redo":
+                button.draw(surface, highlight=self._can_redo())
             else:
                 button.draw(surface)
 
@@ -658,7 +797,7 @@ class EditorScene(Scene):
         elif self.message:
             draw_text(surface, self.message, 20, self.message_color, (cx, 48))
         else:
-            devil = "  -  Devil ON" if self._has_devil() else ""
+            devil = "  -  Devil ON (drag it to move)" if self._has_devil() else ""
             draw_text(surface, f"{self.name or 'New level'}  -  Tool: {self.tool}{devil}  -  right-click erases",
                       20, config.WHITE, (cx, 48))
 
@@ -688,20 +827,9 @@ class EditorScene(Scene):
                 else:
                     button.draw(surface, highlight=True if label == self.tool else None)
 
-        # Draw demon preview when Devil trap is placed
+        # Draw the devil where it was placed
         if self._has_devil():
-            try:
-                sprites = DemonSpriteSystem.load()
-                frames = sprites.get("chase", [])
-                if frames:
-                    frame = frames[0]
-                    target_h = 40
-                    aspect = frame.get_width() / frame.get_height()
-                    target_w = int(target_h * aspect)
-                    scaled = pygame.transform.scale(frame, (target_w, target_h))
-                    surface.blit(scaled, (config.WIDTH - target_w - 60, 10))
-            except Exception:
-                pass
+            self._draw_devil(surface)
 
         if self.state == "name":
             shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
