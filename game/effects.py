@@ -6,6 +6,8 @@ import pygame
 from game import config
 
 
+# Short red particle burst at the death position; the level respawns
+# when the effect finishes.
 class DeathBurst:
     """Death effect: the player shatters into falling particles, with a red flash."""
     DURATION = 0.7
@@ -44,6 +46,7 @@ class DeathBurst:
             pygame.draw.rect(surface, color, (x - s / 2, y - s / 2, s, s))
 
 
+# Celebration particles shown when a level is cleared.
 class ConfettiBurst:
     DURATION = 2.0
     COLORS = (config.YELLOW, config.RED, (100, 200, 255), (100, 255, 100))

@@ -10,7 +10,6 @@ from game.effects import DeathBurst, ConfettiBurst
 from game.level import Level
 from game.player import Player
 from game.scene import Scene
-from game.audio import audio
 from game.traps import TrapSystem
 from ui.pause import PauseScene
 from ui.widgets import Button, button_row, draw_text
@@ -25,7 +24,12 @@ MUSIC_OGG = ROOT / "assets" / "audio" / "music" / "BG On Game.ogg"
 STORY_MUSIC = MUSIC_OGG if MUSIC_OGG.exists() else MUSIC_M4A
 
 
+# ====================================================================
+# PlayScene - the actual gameplay screen
+# Owns the level, traps, player, run record and the HUD.
+# ====================================================================
 class PlayScene(Scene):
+    # Load the level from the database and start a run.
     def __init__(self, manager, level_id):
         super().__init__(manager)
         data = manager.db.get_level(level_id)     # loaded from SQLite
@@ -57,6 +61,7 @@ class PlayScene(Scene):
 
     # ---------- run tracking ----------
 
+    # Begin tracking a fresh attempt: deaths, elapsed time and run id.
     def _start_run(self):
         self.deaths = 0
         self.elapsed = 0.0
@@ -67,17 +72,20 @@ class PlayScene(Scene):
         self.run_id = self.manager.db.start_run(self.manager.user["id"], self.level_id)
         self.respawn()
 
+    # Save the run's totals exactly once (on a win or when leaving).
     def _finish_run(self, completed):
         if self.run_id is None:       # already saved
             return
         self.manager.db.finish_run(self.run_id, self.deaths, int(self.elapsed * 1000), completed)
         self.run_id = None
 
+    # Leaving without winning still saves the attempt.
     def on_exit(self):
         self._finish_run(completed=False)   # left without winning
         if self.is_story and not self._next_level:
             pygame.mixer.music.fadeout(300)
 
+    # Record where and why the player died, then play the death effect.
     def _die(self, cause):
         x = self.player.rect.centerx
         y = min(self.player.rect.centery, config.HEIGHT - 1)   # falls are drawn on the bottom row
@@ -86,12 +94,14 @@ class PlayScene(Scene):
         self.burst = DeathBurst(x, min(y, config.HEIGHT - 10))  # respawn when the effect ends
         audio.play_sfx("death")
 
+    # Reset the level and traps, then create a fresh player.
     def respawn(self):
         self.traps.reset()
         self.player = Player(*self.level.spawn_pos())
 
     # ---------- actions ----------
 
+    # Win-screen buttons: next level, retry, or back to the level list.
     def _win_action(self, action):
         if action == "Next Level" and self.next_id:
             self._next_level = True   # don't fade music on exit
@@ -104,6 +114,7 @@ class PlayScene(Scene):
 
     # ---------- scene ----------
 
+    # Input: pause, jump, or the win-screen buttons.
     def handle_event(self, event):
         key = event.key if event.type == pygame.KEYDOWN else None
 
@@ -112,7 +123,6 @@ class PlayScene(Scene):
                 return
             for label, button in self.win_buttons.items():
                 if button.handle_event(event):
-                    audio.play_sfx("click")
                     self._win_action(label)
                     return
             if key in CONTINUE_KEYS:
@@ -135,6 +145,7 @@ class PlayScene(Scene):
         elif event.type == pygame.KEYUP and event.key in JUMP_KEYS:
             self.player.release_jump()
 
+    # One frame: move the player and traps, then check falling, death, door.
     def update(self, dt):
         if self.won:
             self.win_time += dt
@@ -165,6 +176,7 @@ class PlayScene(Scene):
             audio.play_sfx("win")
             self.confetti = ConfettiBurst(config.WIDTH // 2, 100)
 
+    # Draw the level, traps, player and the HUD on top.
     def draw(self, surface):
         self.level.draw(surface)
         self.traps.draw(surface)

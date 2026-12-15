@@ -7,25 +7,34 @@ from game.demon_sprites import DemonSpriteSystem
 from game.effects import DeathBurst
 
 
+# ====================================================================
+# Scenes - every screen of the game is a Scene
+# The manager keeps them on a stack: push to open, pop to go back.
+# ====================================================================
 class Scene:
     """Base class for every screen. Subclasses override what they need."""
 
+    # Every scene gets the manager: database, current user, navigation.
     def __init__(self, manager):
         self.manager = manager
 
+    # Override in each screen to react to keys and mouse.
     def handle_event(self, event):
         pass
 
+    # Override to advance animations or physics.
     def update(self, dt):
         pass
 
     def draw(self, surface):
         pass
 
+    # Called when the scene is popped - save data or stop music here.
     def on_exit(self):
         """Called when this scene is removed from the stack."""
         pass
 
+    # Called when the scene above is popped and this one is visible again.
     def on_resume(self):
         """Called when this scene becomes the top scene again."""
         pass
@@ -40,6 +49,7 @@ _MUSIC_M4A = _ROOT / "assets" / "audio" / "music" / "BG On Game.m4a"
 MUSIC_FILE = _MUSIC_OGG if _MUSIC_OGG.exists() else _MUSIC_M4A
 
 
+# Helper that starts the story background music.
 def play_story_music(fade_ms=0):
     """Start (or resume) the story level music at 80% volume."""
     if not MUSIC_FILE.exists():
@@ -60,6 +70,8 @@ def play_story_music(fade_ms=0):
             pass
 
 
+# Runs a task (like syncing levels), then opens the next scene.
+# Also plays the little demon-chase animation while loading.
 class LoadingScene(Scene):
     def __init__(self, manager, task_fn, next_scene_factory, style="startup", music="default"):
         super().__init__(manager)
@@ -95,15 +107,7 @@ class LoadingScene(Scene):
         self.death_burst = None
 
         # Play level-specific music on loading screen
-        if style == "startup":
-            audio.play_music("default")
-        else:
-            if audio.is_demon_level(music):
-                audio.play_music("demon")
-            elif "custom" in music.lower() or not getattr(self, 'is_story', True):
-                audio.play_music("custom")
-            else:
-                audio.play_music("story")
+        audio.play_music(self.music_type)
 
     def update(self, dt):
         self.elapsed += dt
@@ -238,6 +242,10 @@ def draw_text_centered(surface, text, font, color, center):
 
 
 
+# ====================================================================
+# SceneManager - owns the scene stack and shared state
+# push opens a screen, pop goes back, replace swaps the top one.
+# ====================================================================
 class SceneManager:
     """Keeps screens on a stack. The top screen is the active one."""
 
@@ -250,15 +258,18 @@ class SceneManager:
     def current(self):
         return None if self._stack.is_empty() else self._stack.peek()
 
+    # Open a new screen on top; the old one keeps its state.
     def push(self, scene):
         self._stack.push(scene)
 
+    # Close the top screen and resume the one below it.
     def pop(self):
         if not self._stack.is_empty():
             self._stack.pop().on_exit()
             if not self._stack.is_empty():
                 self._stack.peek().on_resume()
 
+    # Swap the top screen (used when moving to the next level).
     def replace(self, scene):
         # Replace the top scene without resuming the one underneath -- the
         # incoming scene is responsible for its own music/state. Calling
@@ -268,9 +279,11 @@ class SceneManager:
             self._stack.pop().on_exit()
         self.push(scene)
 
+    # Close everything - called on exit.
     def clear(self):
         while not self._stack.is_empty():
             self.pop()
 
+    # The main loop runs until the stack is empty.
     def is_empty(self):
         return self._stack.is_empty()

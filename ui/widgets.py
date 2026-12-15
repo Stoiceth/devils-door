@@ -7,16 +7,19 @@ from game.audio import audio
 
 
 @lru_cache(maxsize=32)
+# Cached font factory - creating a font every frame is slow.
 def get_font(size):
     # Cached: creating a font every frame is slow
     return pygame.font.Font(None, size)
 
 
+# Draw text centered on a point.
 def draw_text(surface, text, size, color, center):
     image = get_font(size).render(text, True, color)
     surface.blit(image, image.get_rect(center=center))
 
 
+# Text input box - typing uses TEXTINPUT events, so Shift and layouts work.
 class TextInput:
     """Single-line text box. Typing uses TEXTINPUT events (handles Shift,
     symbols and other keyboard layouts correctly); Backspace uses KEYDOWN."""
@@ -29,6 +32,7 @@ class TextInput:
         self.text = ""
         self.active = False
 
+    # Backspace deletes; printable text is appended up to max_len.
     def handle_event(self, event):
         if not self.active:
             return
@@ -54,6 +58,7 @@ class TextInput:
         area = pygame.Rect(max(0, image.get_width() - max_w), 0, max_w, image.get_height())
         surface.blit(image, (self.rect.left + 10, self.rect.centery - image.get_height() // 2), area)
 
+# Clickable button; handle_event returns True when it is clicked.
 class Button:
     """Clickable button. handle_event returns True when clicked."""
 
@@ -91,6 +96,7 @@ class Button:
         draw_text(surface, self.label, self.font_size, fg, self.rect.center)
 
 
+# Vertical list of buttons driven by mouse or keyboard.
 class ButtonList:
     """Vertical list of buttons that works with both keyboard and mouse.
     Keyboard: Up/Down + Enter. Mouse: hover + click.
@@ -123,6 +129,7 @@ class ButtonList:
         for i, button in enumerate(self.buttons):
             button.draw(surface, highlight=(i == self.selected))
 
+# Lay out a row of buttons centered on the screen.
 def button_row(labels, y, width=150, height=40, gap=12, font_size=26):
     """Buttons side by side, centered on the screen. Returns {label: Button}, in order."""
     total = len(labels) * width + (len(labels) - 1) * gap

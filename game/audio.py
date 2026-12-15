@@ -2,15 +2,23 @@ import json
 import pygame
 from pathlib import Path
 
+from dsa.hash_table import HashTable
+
+# ====================================================================
+# Audio - one shared manager for music and sound effects
+# A singleton: every screen uses the same mixer and saved volumes.
+# ====================================================================
 class AudioManager:
     _instance = None
 
+    # Singleton: only one AudioManager ever exists.
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super(AudioManager, cls).__new__(cls)
             cls._instance.initialized = False
         return cls._instance
 
+    # Load saved volumes and the sound-effect files.
     def __init__(self):
         if self.initialized:
             return
@@ -22,7 +30,8 @@ class AudioManager:
                 data = json.load(f)
                 self.music_vol = data.get("music_vol", 0.8)
                 self.sfx_vol = data.get("sfx_vol", 1.0)
-        self.sfx = {}
+        # Sound-effect registry: name -> loaded Sound, in our own Hash Table.
+        self.sfx = HashTable()
         self.current_music = None
         self.load_sfx()
         self.initialized = True
@@ -32,6 +41,7 @@ class AudioManager:
         with open(self.settings_path, "w") as f:
             json.dump({"music_vol": self.music_vol, "sfx_vol": self.sfx_vol}, f)
 
+    # Load each sound once; a missing file is simply skipped (no crash).
     def load_sfx(self):
         audio_dir = Path(__file__).resolve().parent.parent / "assets" / "audio"
         sfx_files = {
@@ -54,10 +64,12 @@ class AudioManager:
                 except Exception:
                     pass
 
+    # Play a named effect - does nothing if it failed to load.
     def play_sfx(self, name):
         if name in self.sfx:
             self.sfx[name].play()
 
+    # Play a looping track by name; the same track is not restarted.
     def play_music(self, name, loops=-1, fade_ms=500):
         audio_dir = Path(__file__).resolve().parent.parent / "assets" / "audio"
         music_paths = {
@@ -79,16 +91,19 @@ class AudioManager:
         except Exception:
             pass
 
+    # Fade the music out.
     def stop_music(self, fade_ms=300):
         pygame.mixer.music.fadeout(fade_ms)
         self.current_music = None
 
+    # Pause / resume the current track.
     def pause_music(self):
         pygame.mixer.music.pause()
 
     def unpause_music(self):
         pygame.mixer.music.unpause()
 
+    # Change and save the music volume.
     def set_music_volume(self, volume):
         self.music_vol = volume
         pygame.mixer.music.set_volume(volume)
@@ -100,6 +115,7 @@ class AudioManager:
             sound.set_volume(volume)
         self.save_settings()
 
+    # Demon-themed levels get their own music.
     def is_demon_level(self, level_name):
         return "demon" in level_name.lower()
 

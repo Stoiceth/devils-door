@@ -57,16 +57,19 @@ FIELDS = {
 }
 
 
+# Settings helpers: read a trap value with a default fallback.
 def get_setting(trap, key):
     return trap.get(key, DEFAULTS.get(trap["type"], {}).get(key))
 
 
+# Which parameters the settings panel offers for this trap type.
 def fields_for(trap):
     if trap["type"] == "spike" and "trigger_x" not in trap:
         return []                     # a plain spike has nothing to adjust
     return FIELDS.get(trap["type"], [])
 
 
+# Format a value for the settings panel.
 def show_value(value):
     if isinstance(value, bool):
         return "yes" if value else "no"
@@ -77,6 +80,7 @@ def show_value(value):
     return str(value)
 
 
+# Keep a pusher's trigger position aligned after it moves.
 def layout_pusher(t):
     """Keep a moving block attached to the cell that was clicked when its size changes."""
     ax, ay = t["ax"], t["ay"]
@@ -108,6 +112,7 @@ PUSHERS = {
 }
 
 
+# A new level: empty cells with a border of ground.
 def blank_grid():
     grid = [["."] * COLS for _ in range(ROWS)]
     grid[ROWS - 2] = ["#"] * COLS
@@ -115,6 +120,7 @@ def blank_grid():
     grid[ROWS - 3][2] = "S"
     grid[ROWS - 3][COLS - 3] = "D"
     return grid
+# Copy a trap with a new position (used while dragging).
 def moved_copy(trap, key, c, r):
     """A copy of the trap relocated to cell (c, r). The trigger column keeps its distance."""
     t = dict(trap)
@@ -129,7 +135,12 @@ def moved_copy(trap, key, c, r):
 
 SOLID_TRAPS = ("floor_collapse", "crumble")      # these are ground tiles, so they carry their tile with them
 
+# ====================================================================
+# Editor - build and edit custom levels
+# Paint the grid, place traps and the Devil, tune settings, check, then save.
+# ====================================================================
 class EditorScene(Scene):
+    # Start a new level, or load an existing one by id.
     def __init__(self, manager, level_id=None):
         super().__init__(manager)
         self.level_id = level_id
@@ -152,7 +163,6 @@ class EditorScene(Scene):
         self.path = None
         self.message = ""
         self.message_color = config.WHITE
-        self.selected = None      # cell key of the trap being customized
         self.selected = None      # cell key of the trap being customized
         self.carry = None         # the block currently picked up by a double-click
         self._last_click = (0, None)
@@ -184,6 +194,7 @@ class EditorScene(Scene):
 
     # ---------- data ----------
 
+    # Split stored traps into per-cell traps and level-wide ones (door_run, devil).
     def _load_traps(self, traps):
         for t in traps:
             kind = t["type"]
@@ -202,6 +213,7 @@ class EditorScene(Scene):
             else:
                 self.other_traps.append(dict(t))
 
+    # Package the editor content into the level format the database saves.
     def to_data(self):
         return {
             "name": self.name,
@@ -209,6 +221,7 @@ class EditorScene(Scene):
             "traps": list(self.cell_traps.values()) + self.other_traps,
         }
 
+    # Devil helpers: find, toggle, place and draw the demon spawn.
     def _devil(self):
         return next((t for t in self.other_traps if t["type"] == "devil"), None)
 
@@ -259,6 +272,7 @@ class EditorScene(Scene):
         pygame.draw.rect(surface, config.YELLOW if self.dragging_devil else config.WHITE,
                          box, width=2)
 
+    # Undo history: a snapshot of the grid, cell traps and level-wide traps.
     def _snapshot(self):
         return (
             [list(row) for row in self.grid],
@@ -266,6 +280,7 @@ class EditorScene(Scene):
             [dict(t) for t in self.other_traps],
         )
 
+    # Restore a snapshot (used by both undo and redo).
     def _restore(self, snap):
         self.grid = [list(row) for row in snap[0]]
         self.cell_traps = {k: dict(t) for k, t in snap[1].items()}
@@ -277,6 +292,7 @@ class EditorScene(Scene):
         self.dragging_devil = False
         self.path = None
 
+    # Save the current state after every change.
     def _push_history(self):
         snap = self._snapshot()
         if self._hist_idx >= 0 and self._history[self._hist_idx] == snap:
@@ -302,6 +318,7 @@ class EditorScene(Scene):
     def _can_redo(self):
         return self._hist_idx < len(self._history) - 1
 
+    # Undo / redo the last change.
     def undo(self):
         if not self._can_undo():
             return False
@@ -334,6 +351,7 @@ class EditorScene(Scene):
                     return key
         return None
 
+    # Paint or erase one cell with the current tool.
     def _apply(self, c, r, erase=False):
         erase = erase or self.tool == "Erase"
         before = (self.grid[r][c], len(self.cell_traps), self.cell_traps.get((c, r)))
@@ -387,6 +405,7 @@ class EditorScene(Scene):
         if (self.grid[r][c], len(self.cell_traps), self.cell_traps.get((c, r))) != before:
             self.path = None                      # level changed, old path is invalid
 
+    # Mouse painting: turn a screen position into grid cells.
     def _paint_at(self, pos, first_click=False):
         if self._panel_open() and self._panel_rect().collidepoint(pos):
             return
@@ -404,6 +423,7 @@ class EditorScene(Scene):
 
     # ---------- move a block (double-click) ----------
 
+    # Click a trap: select it (settings panel) or pick it up on double-click.
     def _select_or_grab(self, c, r):
         key = self._trap_at(c, r)
         tile = (c, r) if key is None and self.grid[r][c] in ("S", "D") else None
@@ -417,6 +437,7 @@ class EditorScene(Scene):
         else:
             self._select(key)
 
+    # Pick up a trap or tile so it can be moved elsewhere.
     def _grab(self, key, tile):
         self._select(None)
         if key is not None:
@@ -444,6 +465,7 @@ class EditorScene(Scene):
             self.grid[key[1]][key[0]] = self.carry["ch"]
         self.carry = None
 
+    # Drop whatever is being carried at (c, r).
     def _carry_drop(self, c, r):
         if not (0 <= c < COLS and TOOLBAR_H // T <= r < ROWS):
             return
@@ -473,6 +495,7 @@ class EditorScene(Scene):
 
     # ---------- settings panel ----------
 
+    # Select a trap and build its settings panel.
     def _select(self, key):
         self.selected = key if key in self.cell_traps else None
         self.panel_fields = fields_for(self.cell_traps[self.selected]) if self.selected else []
@@ -491,6 +514,7 @@ class EditorScene(Scene):
         rows = (len(self.panel_fields) + 3) // 4
         return pygame.Rect(0, TOOLBAR_H, config.WIDTH, rows * 34 + 12)
 
+    # Change one parameter of the selected trap (+/- buttons).
     def _change(self, field, step):
         trap = self.cell_traps[self.selected]
         key = field[1]
@@ -517,6 +541,7 @@ class EditorScene(Scene):
 
     # ---------- actions ----------
 
+    # Run the BFS solver: can the spawn actually reach the door?
     def _check(self):
         self.path = find_path(self.to_data())
         if self.path:
@@ -527,6 +552,7 @@ class EditorScene(Scene):
             self.message_color = config.RED
         return self.path is not None
 
+    # Save - asking for a name on new levels and checking beatability first.
     def _request_save(self):
         if not self._check():
             return
@@ -542,6 +568,7 @@ class EditorScene(Scene):
         self.state = "edit"
         self.name_input.active = False
 
+    # Write the level to the database: insert a new one or update the existing.
     def _save(self):
         db = self.manager.db
         try:
@@ -554,6 +581,7 @@ class EditorScene(Scene):
             return
         self.message, self.message_color = f"Saved '{self.name}'", config.GREEN
 
+    # Toolbar buttons: undo, redo, obstacles menu, check, save, back.
     def _toolbar_action(self, label):
         if label == "Undo":
             self.undo()
@@ -576,6 +604,7 @@ class EditorScene(Scene):
 
     # ---------- scene ----------
 
+    # All editor input: tools, painting, dragging, panels and menus.
     def handle_event(self, event):
         key = event.key if event.type == pygame.KEYDOWN else None
 
@@ -664,6 +693,7 @@ class EditorScene(Scene):
         elif key == pygame.K_ESCAPE:
             self.manager.pop()
 
+    # Mostly static - only animations and messages need updating.
     def update(self, dt):
         if self.dragging_devil:
             self._move_devil(pygame.mouse.get_pos())
@@ -672,6 +702,7 @@ class EditorScene(Scene):
 
     # ---------- drawing ----------
 
+    # Draw traps that sit on a single grid cell.
     def _draw_cell_trap(self, surface, c, r, trap):
         kind = trap["type"]
         if kind == "floor_collapse":
@@ -709,6 +740,7 @@ class EditorScene(Scene):
             arrow = {"right": ">>", "left": "<<", "down": "vv", "up": "^^"}[get_setting(trap, "dir")]
             draw_text(surface, arrow, 26, config.DARK, block.center)
 
+    # Highlight the selected trap (and the range of pushers).
     def _draw_selection(self, surface, trap):
         """Show what the settings mean: trigger column, radius, and where a block stops."""
         if trap.get("trigger_x") is not None:
@@ -730,6 +762,7 @@ class EditorScene(Scene):
             c, r = self.selected
             pygame.draw.rect(surface, config.YELLOW, (c * T, r * T, T, T), width=3)
 
+    # Draw grid, traps, Devil, selection, toolbar and any open panel.
     def draw(self, surface):
         surface.fill(config.BG)
         for r, row in enumerate(self.grid):
@@ -777,6 +810,10 @@ class EditorScene(Scene):
                 draw_text(surface, self.carry["ch"], 24, config.WHITE, box.center)
             pygame.draw.rect(surface, config.YELLOW, box, width=3)
 
+        # Draw the devil where it was placed (under the toolbar/menus)
+        if self._has_devil():
+            self._draw_devil(surface)
+
         # toolbar
         pygame.draw.rect(surface, config.DARK, (0, 0, config.WIDTH, TOOLBAR_H))
         for label, button in self.toolbar.items():
@@ -797,7 +834,7 @@ class EditorScene(Scene):
         elif self.message:
             draw_text(surface, self.message, 20, self.message_color, (cx, 48))
         else:
-            devil = "  -  Devil ON (drag it to move)" if self._has_devil() else ""
+            devil = "  -  Devil ON (drag; wakes & chases)" if self._has_devil() else ""
             draw_text(surface, f"{self.name or 'New level'}  -  Tool: {self.tool}{devil}  -  right-click erases",
                       20, config.WHITE, (cx, 48))
 
@@ -826,10 +863,6 @@ class EditorScene(Scene):
                     button.draw(surface)
                 else:
                     button.draw(surface, highlight=True if label == self.tool else None)
-
-        # Draw the devil where it was placed
-        if self._has_devil():
-            self._draw_devil(surface)
 
         if self.state == "name":
             shade = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)

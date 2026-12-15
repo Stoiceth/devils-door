@@ -6,6 +6,7 @@ from ui.settings import SettingsScene
 from ui.widgets import ButtonList, draw_text
 
 
+# Main menu - the hub that opens the other screens.
 class MenuScene(Scene):
     OPTIONS = ["Story Mode", "Custom Levels", "Settings", "Switch Player", "Quit"]
 

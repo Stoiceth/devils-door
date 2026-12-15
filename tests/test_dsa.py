@@ -1,6 +1,7 @@
 import random
 import unittest
 
+from dsa.hash_table import HashTable
 from dsa.linked_queue import Queue
 from dsa.sorting import merge_sort
 from dsa.stack import Stack
@@ -8,6 +9,41 @@ from game.stats import build_leaderboard, death_heatmap
 
 
 class DSATests(unittest.TestCase):
+    def test_hash_table_matches_dict(self):
+        # Capacity 2 forces collisions and resizes many times.
+        table = HashTable(capacity=2)
+        expected = {}
+        for i in range(200):
+            key = f"player{i % 37}"
+            table[key] = i
+            expected[key] = i
+        self.assertEqual(table.to_dict(), expected)
+        self.assertEqual(len(table), len(expected))
+        for key, value in expected.items():
+            self.assertEqual(table[key], value)
+            self.assertIn(key, table)
+        for key in list(expected)[:10]:
+            del table[key]
+            del expected[key]
+        self.assertEqual(table.to_dict(), expected)
+
+    def test_hash_table_chains_collisions(self):
+        # Capacity 1: every key lands in the same bucket (worst case).
+        table = HashTable(capacity=1)
+        for i in range(20):
+            table[i] = i * 2
+        self.assertEqual(len(table), 20)
+        self.assertEqual(table[7], 14)
+
+    def test_hash_table_get_remove_defaults(self):
+        table = HashTable({"a": 1})
+        self.assertEqual(table.get("a"), 1)
+        self.assertEqual(table.get("missing", 0), 0)
+        self.assertTrue(table.remove("a"))
+        self.assertFalse(table.remove("a"))
+        with self.assertRaises(KeyError):
+            table["a"]
+
     def test_merge_sort_matches_builtin(self):
         for _ in range(50):
             data = [random.randint(-100, 100) for _ in range(random.randint(0, 40))]

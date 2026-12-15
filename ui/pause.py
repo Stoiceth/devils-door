@@ -6,6 +6,7 @@ from game.scene import Scene
 from ui.widgets import ButtonList, draw_text
 
 
+# Pause overlay - drawn on top of the frozen gameplay scene.
 class PauseScene(Scene):
     OPTIONS = ["Resume", "Quit to levels"]
 

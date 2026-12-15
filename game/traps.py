@@ -2,6 +2,8 @@ import math
 
 import pygame
 
+from dsa.bfs import bfs
+from dsa.hash_table import HashTable
 from dsa.linked_queue import Queue
 from dsa.sorting import merge_sort
 from game import config
@@ -13,6 +15,7 @@ T = config.TILE
 
 # ---------- shared drawing helpers (the editor uses these too) ----------
 
+# Small drawing helpers shared by the trap classes below.
 def draw_spikes_up(surface, c, r, height, color):
     base = (r + 1) * T
     for i in range(3):
@@ -41,6 +44,7 @@ def draw_saw(surface, center, angle):
     pygame.draw.circle(surface, config.DARK, (int(cx), int(cy)), int(radius * 0.25))
 
 
+# True if a circle overlaps a rectangle (closest-point test).
 def circle_hits_rect(center, radius, rect):
     """True if a circle overlaps a rectangle (closest-point test)."""
     nearest_x = max(rect.left, min(center[0], rect.right))
@@ -50,6 +54,7 @@ def circle_hits_rect(center, radius, rect):
 
 # ---------- traps ----------
 
+# The point a trap's trigger radius is measured from (the editor draws it too).
 def trigger_center(data):
     """The point a trap's trigger radius is measured from. The editor draws the same circle."""
     x, y = data.get("x", 0), data.get("y", 0)
@@ -58,6 +63,10 @@ def trigger_center(data):
     return ((x + 0.5) * T, (y + 0.5) * T)
 
 
+# ====================================================================
+# Trap base class - every hazard in the game
+# A trap may be armed by a trigger column, then fire when the player is in range.
+# ====================================================================
 class Trap:
     """Base trap.
     trigger_x: the column that ARMS the trap (None = active from the start).
@@ -75,6 +84,7 @@ class Trap:
         self.trigger_point = trigger_center(data)
         self.active = self.trigger_x is None
 
+    # Is the player inside the trigger radius? (None = unlimited.)
     def in_range(self, rect):
         if self.radius is None:
             return True
@@ -94,6 +104,7 @@ class Trap:
         pass
 
 
+# Spike - a static floor / ceiling / wall spike, optionally rotated.
 class Spike(Trap):
     """Visible spike, or a hidden one that pops up if it has a trigger_x.
     angle: 0=up, 90=right, 180=down, 270=left (degrees)"""
@@ -108,6 +119,7 @@ class Spike(Trap):
         if self.active and self.progress < 1.0:
             self.progress = min(1.0, self.progress + dt / self.RISE_TIME)
 
+    # Which way the spike points (its angle or placement decides).
     def _get_orientation(self):
         """Convert angle to orientation: 'up', 'right', 'down', 'left'"""
         a = self.angle % 360
@@ -158,6 +170,7 @@ class Spike(Trap):
                                         [(self.x * T, top), (self.x * T + height, top + T / 6), (self.x * T, top + T / 3)])
 
 
+# FallingSpike - hangs until armed, then drops along its direction.
 class FallingSpike(Trap):
     """Hangs from a ceiling/wall. Drops when the player reaches trigger_x
     (default: one column before the spike).
@@ -239,6 +252,7 @@ class FallingSpike(Trap):
                                         [(base_x, left), (base_x + T * 0.6, left + T / 6), (base_x, left + T / 3)])
 
 
+# Saw - a spinning blade sliding back and forth on one axis.
 class Saw(Trap):
     """Spinning blade patrolling back and forth. axis 'x' or 'y', range in tiles.
     angle: start angle offset in degrees (0, 90, 180, 270)"""
@@ -257,6 +271,7 @@ class Saw(Trap):
         if self.active:
             self.travel += self.speed * dt
 
+    # Current center of the saw, computed from its oscillation.
     def center(self):
         offset = 0.0
         if self.range:
@@ -274,6 +289,7 @@ class Saw(Trap):
         draw_saw(surface, self.center(), self.angle)
 
 
+# InvertControls - flips left and right while it is active.
 class InvertControls(Trap):
     """Invisible. Passing its column swaps left and right. Two of them swap back."""
 
@@ -285,11 +301,28 @@ class InvertControls(Trap):
         self.active = False
 
 
+# ====================================================================
+# Devil - the demon hunter: BFS pathfinding executed with platformer physics
+# Walks, jumps and falls like the player at 1.2x speed and never crosses walls.
+# ====================================================================
 class Devil(Trap):
-    """Follows the player's exact trail, `delay` seconds behind.
-    Every frame the player's position is enqueued; the devil dequeues the positions
-    older than the delay. It walks where you walked, so it can never get stuck."""
+    """A devil that hunts the player on foot.
+
+    A placed devil waits at that cell. When the player gets close it wakes and
+    walks and jumps after them along the shortest open path (BFS), using the
+    same gravity, jump and wall collision as the player, but 1.2x the player's
+    speed, so it never passes through walls. A devil without a placed position
+    keeps the old behavior: it follows the player's exact trail, `delay`
+    seconds behind.
+    """
     SIZE = 26
+    WAKE_DISTANCE = T * 4             # notices the player within this range
+    SPEED = config.MOVE_SPEED * 1.2   # 1.2x the player's walking speed
+    JUMP_SPEED = config.JUMP_SPEED
+    GRAVITY = config.GRAVITY
+    MAX_FALL = config.MAX_FALL
+    BODY_W, BODY_H = config.PLAYER_W, config.PLAYER_H
+    PATH_REFRESH = 0.2                # seconds between path recalculations
 
     def __init__(self, data):
         super().__init__(data)
@@ -298,36 +331,317 @@ class Devil(Trap):
         self.trail = Queue()
         # Spawn where the editor placed it; (0, 0) means "not placed", so it
         # appears only once the trail reaches it (keeps old levels unchanged).
-        self.spawn = ((self.x + 0.5) * T, (self.y + 0.5) * T)
-        self.pos = self.spawn if (self.x, self.y) != (0, 0) else None
+        self.placed = (self.x, self.y) != (0, 0)
+        self.spawn = ((self.x + 0.5) * T, (self.y + 1) * T)   # feet of that cell
+        self.body = None
+        if self.placed:
+            self.body = pygame.FRect(0, 0, self.BODY_W, self.BODY_H)
+            self.body.midbottom = self.spawn
+        self.pos = self.body.center if self.body is not None else None
+        self.vx = 0.0
+        self.vy = 0.0
+        self.on_ground = False
+        self.awake = not self.placed        # placed devils wait at their spot
+        self.target = None                  # player position to chase
+        self.path = []                      # cells to walk through while chasing
+        self.path_index = 0
+        self.path_goal = None
+        self.repath_timer = 0.0
+        self.stuck_time = 0.0                # time spent without changing cell
+        self.last_cell = None
         self.prev_pos = None
         self.attack_timer = 0.0
         # Animation state
         self.sprites = DemonSpriteSystem.load()
-        self.anim_state = "chase"
+        self.anim_state = "idle" if self.placed else "chase"
         self.anim_frame = 0.0
         self.anim_speed = 8.0
         self.facing_right = True
 
     def update(self, dt, level, player_rect):
+        if self.placed:
+            self._update_placed(dt, level, player_rect)
+            return
+
+        # Legacy devil with no placed position: follow the trail from the start.
         self.clock += dt
         self.trail.enqueue((self.clock, player_rect.centerx, player_rect.centery))
         while not self.trail.is_empty() and self.trail.peek()[0] <= self.clock - self.delay:
             _, x, y = self.trail.dequeue()
             self.prev_pos = self.pos
             self.pos = (x, y)
+        self._advance_animation(dt)
+        self._face_movement(player_rect)
 
-        # Advance animation
+    # Each frame: wake up if the player is near, then hunt.
+    def _update_placed(self, dt, level, player_rect):
+        if self.body is None:
+            return
+        if not self.awake:
+            distance = math.hypot(player_rect.centerx - self.pos[0],
+                                  player_rect.centery - self.pos[1])
+            if distance > self.WAKE_DISTANCE:
+                self._face_movement(player_rect)
+                self._advance_animation(dt)
+                return
+            self.awake = True
+            self.anim_state = "chase"
+            self.last_cell = None
+
+        self.target = (player_rect.centerx, player_rect.centery)
+        self._hunt(dt, level)
+        self._face_movement(player_rect)
+        self._advance_animation(dt)
+
+    # The core loop: re-plan a path, steer along it, jump when needed.
+    def _hunt(self, dt, level):
+        """Walk and jump toward the player along the BFS path."""
+        if self.body.top > len(level.tiles) * T:      # fell out of the level
+            self.body.midbottom = self.spawn
+            self.pos = self.body.center
+            self.vx = self.vy = 0
+            self.path, self.path_goal = [], None
+            return
+        cell = self._cell(self.body.center)
+        if level.is_solid(*cell):                     # placed inside a wall: snap out once
+            free = self._nearest_free(level, cell)
+            if free is not None:
+                self.body.center = self._cell_center(free)
+                self.pos = self.body.center
+                self.vy = 0
+            return
+        goal = self._cell(self.target)
+
+        self.repath_timer -= dt
+        if self.path_goal != goal or self.repath_timer <= 0:
+            self.path = self._find_path(level, cell, goal) or []
+            self.path_index = 0
+            self.path_goal = goal
+            self.repath_timer = self.PATH_REFRESH
+
+        # Track progress, so a blocked devil hops instead of pushing a wall.
+        if cell == self.last_cell:
+            self.stuck_time += dt
+        else:
+            self.stuck_time = 0.0
+            self.last_cell = cell
+
+        # Aim at the centre of the next path cell.
+        while self.path_index < len(self.path) - 1 and cell == self.path[self.path_index]:
+            self.path_index += 1
+
+        takeoff = landing = None
+        if self.path:
+            waypoint = self.path[self.path_index]
+            desired_x = (waypoint[0] + 0.5) * T
+            need_up = waypoint[1] < cell[1]
+            need_down = waypoint[1] > cell[1]
+            # Is the next move a jump up? Then line up with the take-off cell
+            # and rise there before sliding across to the landing cell.
+            if self.path_index + 1 < len(self.path) and self.path[self.path_index + 1][1] < waypoint[1]:
+                takeoff, landing = waypoint, self.path[self.path_index + 1]
+            elif self.path_index > 0 and waypoint[1] < self.path[self.path_index - 1][1]:
+                takeoff, landing = self.path[self.path_index - 1], waypoint
+            if takeoff is not None:
+                need_up = True
+                if self.vy < 0 and self.body.bottom > (landing[1] + 1) * T + 1:
+                    desired_x = (takeoff[0] + 0.5) * T   # rise in the take-off column
+                elif not self.on_ground and self.body.bottom <= (landing[1] + 1) * T + 1:
+                    desired_x = (landing[0] + 0.5) * T   # high enough: slide onto the ledge
+                else:
+                    desired_x = (takeoff[0] + 0.5) * T   # walk to the take-off column
+        else:
+            waypoint = goal
+            desired_x = self.target[0]
+            need_up = self.target[1] < (cell[1] + 0.5) * T
+            need_down = False
+
+        dx = desired_x - self.body.centerx
+        if abs(dx) > 2:
+            self.vx = (1 if dx > 0 else -1) * self.SPEED
+        else:
+            self.vx = 0
+
+        if self.on_ground:
+            if takeoff is not None and abs(dx) < 4:
+                self._jump()
+            elif need_up and takeoff is None and abs(dx) < T * 1.5:
+                self._jump()
+            elif self.vx and not need_down and not self._has_floor(level):
+                self._jump()                         # gap ahead: leap it
+            elif self.stuck_time > 0.3:
+                self._jump()
+
+        self.vy = min(self.vy + self.GRAVITY * dt, self.MAX_FALL)
+        blocked = self._move_x(self.vx * dt, level)
+        self._move_y(self.vy * dt, level)
+        if blocked and self.on_ground:                # hop over a lip instead of pushing it
+            self._jump()
+        self.pos = self.body.center
+
+    # Is there ground just below the leading edge? Stops it walking into a pit.
+    def _has_floor(self, level):
+        """Is there ground just below the leading edge of the body?"""
+        if self.vx == 0:
+            return True
+        lead = self.body.centerx + (self.body.width / 2 + 2) * (1 if self.vx > 0 else -1)
+        c, r = self._cell((lead, self.body.bottom + 2))
+        if level.is_solid(c, r):
+            return True
+        probe = pygame.FRect(lead - 4, self.body.bottom, 8, 6)
+        return any(probe.colliderect(block) for block in getattr(level, "blockers", []))
+
+    # Start a jump using the player's own jump strength.
+    def _jump(self):
+        self.vy = -self.JUMP_SPEED
+        self.on_ground = False
+
+    # Move sideways with collision; returns True if a wall stopped us.
+    def _move_x(self, dx, level):
+        """Move the body sideways and stop at walls. Returns True if blocked."""
+        blocked = False
+        self.body.x += dx
+        for c, r in level.cells_touching(self.body):
+            if level.is_solid(c, r):
+                if dx > 0:
+                    self.body.right = c * T
+                elif dx < 0:
+                    self.body.left = (c + 1) * T
+                blocked = True
+        for block in getattr(level, "blockers", []):
+            if self.body.colliderect(block):
+                if dx > 0:
+                    self.body.right = block.left
+                elif dx < 0:
+                    self.body.left = block.right
+                blocked = True
+        if blocked:
+            self.vx = 0
+        return blocked
+
+    # Move vertically: land on floors, bump into ceilings.
+    def _move_y(self, dy, level):
+        """Move the body vertically, land on floors and bump ceilings."""
+        self.body.y += dy
+        self.on_ground = False
+        for c, r in level.cells_touching(self.body):
+            if level.is_solid(c, r):
+                if dy > 0:
+                    self.body.bottom = r * T
+                    self.on_ground = True
+                elif dy < 0:
+                    self.body.top = (r + 1) * T
+                self.vy = 0
+        for block in getattr(level, "blockers", []):
+            if self.body.colliderect(block):
+                if dy > 0:
+                    self.body.bottom = block.top
+                    self.on_ground = True
+                elif dy < 0:
+                    self.body.top = block.bottom
+                self.vy = 0
+
+    # BFS over standable cells - only moves a platformer character can make.
+    def _find_path(self, level, start, goal):
+        """BFS over cells the demon can actually stand in, so the path only
+        walks on floors, jumps to ledges and drops where it means to."""
+        rows, cols = len(level.tiles), len(level.tiles[0])
+        blocked = set()
+        for block in getattr(level, "blockers", []):  # moving push-walls count as walls
+            blocked.update(level.cells_touching(block))
+
+        def free(c, r):
+            return (0 <= c < cols and 0 <= r < rows
+                    and not level.is_solid(c, r) and (c, r) not in blocked)
+
+        def standable(c, r):
+            # Open cell with something to stand on below (never the bottomless edge).
+            return free(c, r) and 0 <= r + 1 < rows and not free(c, r + 1)
+
+        def nearest_standable(cell):
+            for radius in range(max(rows, cols)):
+                for dr in range(-radius, radius + 1):
+                    for dc in range(-radius, radius + 1):
+                        if max(abs(dc), abs(dr)) != radius:
+                            continue
+                        nc, nr = cell[0] + dc, cell[1] + dr
+                        if standable(nc, nr):
+                            return (nc, nr)
+            return None
+
+        if not standable(*start):
+            start = nearest_standable(start)
+        if not standable(*goal):
+            goal = nearest_standable(goal)
+        if start is None or goal is None:
+            return None
+
+        def neighbors(node):
+            c, r = node
+            # Walk or jump sideways: 1 cell on foot, 2-3 across a gap.
+            for dc in (-1, 1):
+                for dist in (1, 2, 3):
+                    nc = c + dc * dist
+                    if not all(free(c + dc * k, r) for k in range(1, dist + 1)):
+                        break
+                    if standable(nc, r):
+                        yield (nc, r)
+                # Walk off the ledge and fall to the floor below.
+                if free(c + dc, r):
+                    rr = r
+                    while rr + 1 < rows and free(c + dc, rr + 1):
+                        rr += 1
+                    if standable(c + dc, rr):
+                        yield (c + dc, rr)
+            # Jump up to a ledge 1-3 rows above (straight or one cell across).
+            for dr in (1, 2, 3):
+                if not all(free(c, r - k) for k in range(1, dr + 1)):
+                    break                       # ceiling above: can't jump higher
+                for dc in (-1, 0, 1):
+                    if standable(c + dc, r - dr):
+                        yield (c + dc, r - dr)
+
+        return bfs(start, goal, neighbors)
+
+    # If a cell is inside a wall, find the closest open cell instead.
+    def _nearest_free(self, level, cell, blocked=()):
+        rows, cols = len(level.tiles), len(level.tiles[0])
+        c, r = cell
+        for radius in range(max(rows, cols)):
+            for dr in range(-radius, radius + 1):
+                for dc in range(-radius, radius + 1):
+                    if max(abs(dc), abs(dr)) != radius:
+                        continue
+                    nc, nr = c + dc, r + dr
+                    if (0 <= nc < cols and 0 <= nr < rows
+                            and not level.is_solid(nc, nr) and (nc, nr) not in blocked):
+                        return (nc, nr)
+        return None
+
+    @staticmethod
+    def _cell(point):
+        return (int(point[0] // T), int(point[1] // T))
+
+    @staticmethod
+    def _cell_center(cell):
+        return ((cell[0] + 0.5) * T, (cell[1] + 0.5) * T)
+
+    # Turn the sprite toward where it moves (or toward the player).
+    def _face_movement(self, player_rect):
+        if self.placed:
+            if abs(self.vx) > 1:
+                self.facing_right = self.vx > 0
+            elif self.pos is not None:
+                self.facing_right = player_rect.centerx >= self.pos[0]
+        elif (self.prev_pos is not None and self.pos is not None
+              and abs(self.pos[0] - self.prev_pos[0]) > 1):
+            self.facing_right = self.pos[0] > self.prev_pos[0]
+
+    # Advance the sprite animation.
+    def _advance_animation(self, dt):
         frames = self.sprites.get(self.anim_state, [])
         if frames:
             self.anim_frame = (self.anim_frame + self.anim_speed * dt) % len(frames)
-
-        # Turn around based on movement direction
-        if self.prev_pos is not None and self.pos is not None:
-            if self.pos[0] > self.prev_pos[0] + 1:
-                self.facing_right = True
-            elif self.pos[0] < self.prev_pos[0] - 1:
-                self.facing_right = False
 
     def hitbox(self):
         if self.pos is None:
@@ -360,7 +674,12 @@ class Devil(Trap):
             scaled = pygame.transform.scale(frame, (target_w, target_h))
             if not self.facing_right:
                 scaled = pygame.transform.flip(scaled, True, False)
-            draw_rect = scaled.get_rect(center=(int(self.pos[0]), int(self.pos[1])))
+            if self.body is not None:
+                # Anchor the sprite at the feet so it stands on the floor.
+                draw_rect = scaled.get_rect(midbottom=(int(self.body.centerx),
+                                                      int(self.body.bottom + 2)))
+            else:
+                draw_rect = scaled.get_rect(center=(int(self.pos[0]), int(self.pos[1])))
             surface.blit(scaled, draw_rect)
         else:
             # Fallback
@@ -377,6 +696,7 @@ class Devil(Trap):
                 pygame.draw.circle(surface, config.DARK, (body.centerx + dx, body.centery - 3), 2)
 
 
+# FloorCollapse - tiles vanish when triggered and drop the player.
 class FloorCollapse(Trap):
     FALL_SPEED = 600
 
@@ -403,6 +723,7 @@ class FloorCollapse(Trap):
             pygame.draw.rect(surface, config.YELLOW, (c * T, r * T + self.offset, T, T))
 
 
+# DoorRun - slides the exit door to another column.
 class DoorRun(Trap):
     SPEED = 900
 
@@ -441,6 +762,7 @@ def draw_crumble(surface, rect):
     pygame.draw.line(surface, config.DARK, (rect.centerx, rect.centery), (rect.right - 5, rect.bottom - 8), 2)
 
 
+# Shot - one cannon projectile (or bomb). Expires off-screen or on a wall.
 class Shot:
     """A bullet (flies straight) or a bomb (falls, then explodes on impact)."""
     GRAVITY = 1400
@@ -454,6 +776,7 @@ class Shot:
         self.blast = 0.0          # > 0 while exploding
         self.done = False
 
+    # Move, check walls, and expire once out of the screen.
     def update(self, dt, level):
         if self.done:
             return
@@ -473,7 +796,7 @@ class Shot:
                 if circle_hits_rect((self.x, self.y), self.radius(), block):
                     hit = True
                     break
-        out = not (0 <= self.x <= config.WIDTH and self.y <= config.HEIGHT)
+        out = not (0 <= self.x <= config.WIDTH and 0 <= self.y <= config.HEIGHT)
         if hit and self.bomb:
             self.blast = self.BLAST_TIME
             audio.play_sfx("bomb_explode")
@@ -499,6 +822,7 @@ class Shot:
             pygame.draw.circle(surface, config.DARK, center, int(self.radius()))
 
 
+# Cannon - fires shots on an interval in one of four directions.
 class Cannon(Trap):
     """Fires every `interval` seconds. dir: 'left', 'right', 'down' (drops bombs), or 'up'.
     One cannon's shots expire in the order they were fired (FIFO), so they live in
@@ -512,6 +836,7 @@ class Cannon(Trap):
         self.timer = self.interval * 0.5          # first shot comes quickly
         self.shots = Queue()
 
+    # Build the projectile at the barrel, heading outward.
     def _new_shot(self):
         cx = self.x * T + T / 2
         cy = self.y * T + T / 2
@@ -544,6 +869,7 @@ class Cannon(Trap):
         draw_cannon(surface, self.x, self.y, self.dir)
 
 
+# Crumble - a tile that disappears after the player stands on it.
 class Crumble(Trap):
     """Floor tile that shakes, then vanishes DELAY seconds after the player stands on it.
     A row of them shrinks under your feet as you run."""
@@ -555,6 +881,7 @@ class Crumble(Trap):
         self.timer = None         # starts counting once touched
         self.gone = False
 
+    # The collision rectangle of this crumbling tile.
     def rect(self):
         return pygame.FRect(self.x * T, self.y * T, T, T)
 
@@ -588,6 +915,7 @@ def draw_trampoline(surface, c, r, squash):
     pygame.draw.rect(surface, (60, 160, 230), (c * T + 3, top - 4, T - 6, 7), border_radius=2)
 
 
+# Pusher - a solid block that slides and shoves (or crushes) the player.
 class Pusher(Trap):
     """Solid block that slides in and shoves the player. dir: left / right / up / down.
     hidden=True: it doesn't exist until triggered, then appears and slides (spawns in).
@@ -606,6 +934,7 @@ class Pusher(Trap):
         self.crushed = False
         self.registered = False
 
+    # Solid cells a rectangle overlaps - used to decide when a pusher stops.
     def _solid_cells(self, level, rect):
         return {cell for cell in level.cells_touching(rect) if level.is_solid(*cell)}
 
@@ -664,6 +993,7 @@ class Pusher(Trap):
                                     [(cx, cy + arrow_len), (cx - arrow_len/2, cy), (cx + arrow_len/2, cy)])
 
 
+# Trampoline - launches the player high into the air.
 class Trampoline(Trap):
     """Spring on the floor. Touching it launches the player ~9 tiles up."""
     BOUNCE = 1050
@@ -673,9 +1003,11 @@ class Trampoline(Trap):
         self.angle = data.get("angle", 0)  # placeholder, not used yet
         self.squash = 0.0
 
+    # The collision pad on top of the tile.
     def pad(self):
         return pygame.FRect(self.x * T + 3, self.y * T + T * 0.6, T - 6, T * 0.4)
 
+    # If the player is standing on the pad, launch them.
     def try_launch(self, player):
         feet = pygame.FRect(player.rect.left, player.rect.bottom - 4, player.rect.width, 6)
         if player.vy >= 0 and feet.colliderect(self.pad()):
@@ -690,7 +1022,9 @@ class Trampoline(Trap):
     def draw(self, surface):
         draw_trampoline(surface, self.x, self.y, self.squash)
 
-TRAP_TYPES = {
+# Trap registry: trap type name -> class. This is our Hash Table, so the
+# O(1) lookup that decides which class to build is done by our own code.
+TRAP_TYPES = HashTable({
     "spike": Spike,
     "falling_spike": FallingSpike,
     "saw": Saw,
@@ -702,9 +1036,10 @@ TRAP_TYPES = {
     "trampoline": Trampoline,
     "floor_collapse": FloorCollapse,
     "door_run": DoorRun,
-}
+})
 
 
+# Factory: the trap 'type' string decides which class is built.
 def make_trap(data):
     cls = TRAP_TYPES.get(data["type"])
     if cls is None:
@@ -712,12 +1047,18 @@ def make_trap(data):
     return cls(data)
 
 
+# ====================================================================
+# TrapSystem - owns all traps of one level and updates them together
+# Also arms traps by trigger column and rebuilds everything on death.
+# ====================================================================
 class TrapSystem:
+    # Build every trap from the stored level data.
     def __init__(self, level, trap_data):
         self.level = level
         self.trap_data = trap_data
         self.reset()
 
+    # Fresh traps and an untouched level - called on every death.
     def reset(self):
         """Fresh traps and an untouched level. Called on every death."""
         self.level.reset()
@@ -728,6 +1069,7 @@ class TrapSystem:
         self.armed = []                 # reached their column, waiting for the player to come close
         self._prev_centerx = None       # for trigger direction crossing detection
 
+    # 1. arm traps whose trigger is reached, 2. fire armed ones in range, 3. update all.
     def update(self, dt, player_rect):
         # 1. Direction-agnostic arming: a pending trap is ready once the player
         #    reaches its trigger radius (if it has one) or passes its trigger
@@ -786,12 +1128,14 @@ class TrapSystem:
         for trap in self.traps:
             trap.update(dt, self.level, player_rect)
 
+    # Give trampolines a chance to launch the player.
     def bounce(self, player):
         for trap in self.traps:
             if isinstance(trap, Trampoline) and trap.try_launch(player):
                 return
 
     @property
+    # An odd number of active invert zones means the controls are flipped.
     def inverted(self):
         """An odd number of triggered invert zones means left and right are swapped."""
         flips = sum(1 for t in self.traps if isinstance(t, InvertControls) and t.active)
@@ -800,6 +1144,7 @@ class TrapSystem:
     def kills(self, rect):
         return any(trap.kills(rect) for trap in self.traps)
 
+    # Name of the trap touching the player, saved as the death cause.
     def killer(self, rect):
         """Name of the trap touching the player, or None. Saved as the death cause."""
         for trap in self.traps:

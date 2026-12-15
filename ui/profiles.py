@@ -9,6 +9,10 @@ from ui.widgets import TextInput, button_row, draw_text
 VISIBLE = 6
 
 
+# ====================================================================
+# Profiles - the "Who is playing?" selector
+# Create, choose, rename or delete a local player.
+# ====================================================================
 class ProfileScene(Scene):
     """Offline-game save profiles: pick a player or create one. No passwords."""
 
@@ -30,6 +34,7 @@ class ProfileScene(Scene):
         if not self.players:
             self._open_form("new")   # first launch: go straight to creating a player
 
+    # Reload profiles and clamp the selection.
     def refresh(self):
         self.players = self.manager.db.list_players()
         self.selected = min(self.selected, max(0, len(self.players) - 1))
@@ -49,6 +54,7 @@ class ProfileScene(Scene):
 
     # ---------- actions ----------
 
+    # Open the new / rename form with a text input.
     def _open_form(self, mode):
         self.state = mode
         self.name_input.text = self.players[self.selected]["username"] if mode == "rename" else ""
@@ -60,6 +66,7 @@ class ProfileScene(Scene):
         self.name_input.active = False
         self.eat_text = False
 
+    # Create or rename the player, then reload the list.
     def _save_form(self):
         db = self.manager.db
         try:
@@ -76,8 +83,8 @@ class ProfileScene(Scene):
         self.selected = next(i for i, p in enumerate(self.players) if p["id"] == player_id)
         self.message, self.message_color = "Saved", config.GREEN
 
+    # Enter the game as the selected player.
     def _play(self):
-        audio.play_sfx("click")
         if not self.players:
             return
         player = self.players[self.selected]
@@ -85,12 +92,14 @@ class ProfileScene(Scene):
         self.message = ""
         self.manager.push(MenuScene(self.manager))
 
+    # Delete the selected profile (and its saved runs).
     def _delete(self):
         self.manager.db.delete_player(self.players[self.selected]["id"])
         self.state = "pick"
         self.refresh()
         self.message, self.message_color = "Player deleted", config.GREEN
 
+    # Shared action handler for buttons and keys.
     def _do(self, action):
         if action == "Play":
             self._play()
@@ -155,6 +164,7 @@ class ProfileScene(Scene):
         elif key in (pygame.K_DOWN, pygame.K_s) and self.players:
             self.selected = (self.selected + 1) % len(self.players)
         elif key in (pygame.K_RETURN, pygame.K_SPACE):
+            audio.play_sfx("click")
             self._do("Play")
         elif key == pygame.K_n:
             self.eat_text = True

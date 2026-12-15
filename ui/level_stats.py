@@ -10,6 +10,7 @@ T = config.TILE
 PANEL_W = 330
 
 
+# Level statistics - leaderboard, best times and the death heatmap.
 class LevelStatsScene(Scene):
     def __init__(self, manager, level_id):
         super().__init__(manager)
@@ -22,6 +23,7 @@ class LevelStatsScene(Scene):
         self.back_button = Button("Back", (config.WIDTH - PANEL_W // 2, config.HEIGHT - 35),
                                   size=(140, 40), font_size=26)
 
+    # Shade each tile by how many deaths happened there.
     def _render_heatmap(self):
         surf = pygame.Surface((config.WIDTH, config.HEIGHT), pygame.SRCALPHA)
         if not self.heat:

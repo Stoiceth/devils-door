@@ -46,6 +46,21 @@ class DatabaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.db.get_level(lid)
 
+    def test_rename_and_duplicate_levels(self):
+        first = self.db.save_level(LEVEL)
+        second = self.db.save_level({**LEVEL, "name": "Other"})
+        self.db.rename_level(second, "T2")
+        self.assertEqual(self.db.get_level(second)["name"], "T2")
+        with self.assertRaises(ValueError):
+            self.db.rename_level(second, "T")          # name already taken
+        copy_id = self.db.duplicate_level(first)
+        copy = self.db.get_level(copy_id)
+        self.assertEqual(copy["name"], "T (copy)")
+        self.assertEqual(copy["tiles"], LEVEL["tiles"])
+        self.assertEqual(copy["traps"], LEVEL["traps"])
+        copy2 = self.db.duplicate_level(first)
+        self.assertEqual(self.db.get_level(copy2)["name"], "T (copy) 2")
+
     def test_deleting_player_removes_their_runs_and_deaths(self):
         pid = self.db.create_player("Zeth")
         lid = self.db.save_level(LEVEL)
@@ -61,6 +76,8 @@ class DatabaseTests(unittest.TestCase):
             self.db.delete_level(lid)
         with self.assertRaises(ValueError):
             self.db.update_level(lid, LEVEL)
+        with self.assertRaises(ValueError):
+            self.db.rename_level(lid, "Hacked")
 
     def test_sync_updates_existing_story_level(self):
         self.db.sync_official_levels([LEVEL])
@@ -75,6 +92,15 @@ class DatabaseTests(unittest.TestCase):
         self.db.sync_official_levels([LEVEL])
         self.assertEqual(len(self.db.list_levels(official=True)), 1)
         self.assertEqual(self.db.list_levels(official=True)[0]["name"], "T")
+
+    def test_sync_keeps_custom_level_with_story_name(self):
+        custom_id = self.db.save_level({**LEVEL, "traps": []})
+        self.db.sync_official_levels([LEVEL])
+        custom = self.db.list_levels(official=False)
+        official = self.db.list_levels(official=True)
+        self.assertEqual([l["name"] for l in custom], ["T (custom)"])
+        self.assertEqual([l["name"] for l in official], ["T"])
+        self.assertEqual(self.db.get_level(custom_id)["traps"], [])
 
 
 if __name__ == "__main__":
