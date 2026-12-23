@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="820" viewBox="0 0 1600 820" font-family="Segoe UI, Arial, sans-serif">
+<defs>
+<filter id="shadow" x="-10%" y="-10%" width="130%" height="140%"><feDropShadow dx="2" dy="3" stdDeviation="2" flood-color="#000000" flood-opacity="0.35"/></filter>
+<marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#27272A"/></marker>
+<marker id="arrow-dash" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#27272A"/></marker>
+</defs>
+<rect width="1600" height="820" fill="#FFFFFF"/>
+<rect x="590" y="40" width="420" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="800.0" y="75.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">MAIN LOOP (main.py)</text>
+<rect x="590" y="140" width="420" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="800.0" y="175.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">SCENE MANAGER (stack of scene)</text>
+<rect x="50" y="265" width="300" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="200.0" y="300.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Profiles &amp; Menus</text>
+<rect x="450" y="265" width="300" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="600.0" y="300.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Story / Custom Level Select</text>
+<rect x="850" y="265" width="300" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="1000.0" y="300.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Play Scene</text>
+<rect x="1250" y="265" width="300" height="55" rx="8" fill="#000000" filter="url(#shadow)"/>
+<text x="1400.0" y="300.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Level Editor</text>
+<rect x="50" y="410" width="300" height="55" rx="8" fill="#FF8000" filter="url(#shadow)"/>
+<text x="200.0" y="436.5" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Level</text>
+<text x="200.0" y="453.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">(tile grid, solid cells)</text>
+<rect x="450" y="410" width="300" height="55" rx="8" fill="#FF8000" filter="url(#shadow)"/>
+<text x="600.0" y="436.5" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Player</text>
+<text x="600.0" y="453.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">(physics, collision)</text>
+<rect x="850" y="410" width="300" height="55" rx="8" fill="#FF8000" filter="url(#shadow)"/>
+<text x="1000.0" y="436.5" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Traps &amp; Demon AI</text>
+<text x="1000.0" y="453.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">(walk / jumps / BFS)</text>
+<rect x="1250" y="410" width="300" height="55" rx="8" fill="#FF8000" filter="url(#shadow)"/>
+<text x="1400.0" y="436.5" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Solver</text>
+<text x="1400.0" y="453.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">(beatability check)</text>
+<rect x="20" y="555" width="360" height="55" rx="8" fill="#999999" filter="url(#shadow)"/>
+<text x="200.0" y="581.5" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">SQLite Database</text>
+<text x="200.0" y="598.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">(users, levels, traps, runs, deaths)</text>
+<rect x="1220" y="555" width="360" height="55" rx="8" fill="#999999" filter="url(#shadow)"/>
+<text x="1400.0" y="590.0" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">levels_seed.py (story campaign)</text>
+<rect x="40" y="700" width="1520" height="80" rx="8" fill="#999999" filter="url(#shadow)"/>
+<text x="800.0" y="737.0" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">DSA  |  Linked Queue (BFS frontier, demon trail, cannon shots)  |  Stack (scene history)  |  Merge Sort (leaderboard, trap order)</text>
+<text x="800.0" y="755.0" text-anchor="middle" font-size="12" font-weight="700" fill="#FFFFFF">BFS (solver, demon)  |  Hash Table (visited set, leaderboard, heatmap, trap &amp; sound registries)</text>
+<path d="M 800,95 L 800,140" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 800,195 L 800,235" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 200,235 L 1400,235" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 200,235 L 200,265" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 600,235 L 600,265" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 1000,235 L 1000,265" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 1400,235 L 1400,265" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 200,320 L 200,410" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 600,320 L 600,410" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 1000,320 L 1000,410" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 1400,320 L 1400,410" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 200,465 L 200,555" fill="none" stroke="#27272A" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M 1220,582.5 L 380,582.5" fill="none" stroke="#27272A" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#arrow-dash)"/>
+<text x="800" y="572.5" text-anchor="middle" font-size="12" fill="#27272A" font-style="italic">syncs story levels on startup</text>
+</svg>

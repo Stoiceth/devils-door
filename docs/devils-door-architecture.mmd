@@ -1,0 +1,38 @@
+flowchart TB
+    ML["MAIN LOOP (main.py)"]
+    SM["SCENE MANAGER (stack of scene)"]
+
+    A1["Profiles and Menus"]
+    A2["Story / Custom Level Select"]
+    A3["Play Scene"]
+    A4["Level Editor"]
+
+    B1["Level<br/>(tile grid, solid cells)"]
+    B2["Player<br/>(physics, collision)"]
+    B3["Traps and Demon AI<br/>(walk / jumps / BFS)"]
+    B4["Solver<br/>(beatability check)"]
+
+    C1["SQLite Database<br/>(users, levels, traps, runs, deaths)"]
+    C2["levels_seed.py<br/>(story campaign)"]
+
+    subgraph DSA["DSA (dsa/) - hand-written"]
+        direction LR
+        Q["Linked Queue<br/>BFS frontier, demon trail, cannon shots"]
+        S["Stack<br/>scene history"]
+        MS["Merge Sort<br/>leaderboard, trap order"]
+        BFS["BFS<br/>solver, demon"]
+        HT["Hash Table<br/>visited set, leaderboard, heatmap, trap and sound registries"]
+    end
+
+    ML --> SM
+    SM --> A1
+    SM --> A2
+    SM --> A3
+    SM --> A4
+    A1 --> B1
+    A2 --> B2
+    A3 --> B3
+    A4 --> B4
+    B1 --> C1
+    C2 -.->|syncs story levels on startup| C1
+    B3 -.->|uses| DSA

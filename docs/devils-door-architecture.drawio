@@ -1,0 +1,108 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="devils-door-architecture" name="Devil&#39;s Door Architecture">
+    <mxGraphModel dx="1132" dy="668" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="820" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="main" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;MAIN LOOP (main.py)&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="420" x="590" y="40" as="geometry" />
+        </mxCell>
+        <mxCell id="sm" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;SCENE MANAGER (stack of scene)&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="420" x="590" y="140" as="geometry" />
+        </mxCell>
+        <mxCell id="sc1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Profiles &amp;amp; Menus&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="50" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="sc2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Story / Custom Level Select&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="450" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="sc3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Level Editor&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="850" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="sc4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Play Scene&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="1250" y="265" as="geometry" />
+        </mxCell>
+        <mxCell id="lg1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FF8000;strokeColor=#FF8000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Level&lt;/b&gt;&lt;br&gt;&lt;span style=&#39;font-size:11px&#39;&gt;(tile grid, solid cells)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="50" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="lg2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FF8000;strokeColor=#FF8000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Player&lt;/b&gt;&lt;br&gt;&lt;span style=&#39;font-size:11px&#39;&gt;(physics, collision)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="450" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="lg3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FF8000;strokeColor=#FF8000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Solver&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size: 11px;&quot;&gt;(beatability check)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="850" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="lg4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FF8000;strokeColor=#FF8000;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;Traps &amp;amp; Demon AI&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size: 11px;&quot;&gt;(walk / jumps / BFS)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="55" width="300" x="1250" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="db" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#999999;strokeColor=#999999;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;SQLite Database&lt;/b&gt;&lt;br&gt;&lt;span style=&#39;font-size:11px&#39;&gt;(users, levels, traps, runs, deaths)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="55" width="360" x="20" y="555" as="geometry" />
+        </mxCell>
+        <mxCell id="seed" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#999999;strokeColor=#999999;fontColor=#FFFFFF;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;levels_seed.py (story campaign)&lt;/b&gt;" vertex="1">
+          <mxGeometry height="55" width="360" x="820" y="555" as="geometry" />
+        </mxCell>
+        <mxCell id="dsa" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#999999;strokeColor=#999999;fontColor=#FFFFFF;fontSize=12;fontSize=14;fontStyle=1;shadow=1;" value="&lt;b&gt;DSA  |  Linked Queue (BFS frontier, demon trail, cannon shots)  |  Stack (scene history)  |  Merge Sort (leaderboard, trap order)&lt;/b&gt;&lt;br&gt;&lt;span style=&#39;font-size:11px&#39;&gt;BFS (solver, demon)  |  Hash Table (visited set, leaderboard, heatmap, trap &amp;amp; sound registries)&lt;/span&gt;" vertex="1">
+          <mxGeometry height="80" width="1520" x="40" y="700" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="main" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="sm" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sc1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="200" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="sm" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sc2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="600" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="sm" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sc3">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1000" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="sm" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="sc4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1400" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="sc1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="lg1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" edge="1" parent="1" source="sc2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="lg2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e8" edge="1" parent="1" source="sc3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="lg3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e9" edge="1" parent="1" source="sc4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="lg4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e10" edge="1" parent="1" source="lg1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e11" edge="1" parent="1" source="seed" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;dashed=1;labelBackgroundColor=#FFFFFF;fontColor=#27272A;fontSize=11;" target="db" value="syncs story levels on startup">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="wZixGHFL0I5rd7X0Ma74-10" edge="1" parent="1" source="lg4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=classic;strokeColor=#27272A;strokeWidth=2;exitX=0.5;exitY=1;exitDx=0;exitDy=0;dashed=1;labelBackgroundColor=#FFFFFF;fontColor=#27272A;fontSize=11;" target="dsa" value="uses">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1400" y="660" />
+              <mxPoint x="800" y="660" />
+            </Array>
+            <mxPoint x="1800" y="600" as="sourcePoint" />
+            <mxPoint x="1360" y="605" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
